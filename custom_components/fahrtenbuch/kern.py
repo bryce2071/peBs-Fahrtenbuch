@@ -279,6 +279,8 @@ class FahrtenbuchKern:
             self._abmelden.append(async_track_state_change_event(self.hass, [annahme], self._annahme_geaendert))
         if neu:
             self._abmelden.append(async_at_started(self.hass, self._erstimport_planen))
+        else:
+            self._abmelden.append(async_at_started(self.hass, self._start_pruefen))
 
     @callback
     def async_stop(self) -> None:
@@ -335,6 +337,37 @@ class FahrtenbuchKern:
         self.status["fehler"] = ""
         self._sensoren(senden=False)
         return False
+
+    def _zuletzt_verarbeitet(self) -> str | None:
+        """Zeitpunkt des zuletzt verarbeiteten Datenstands (Ruhe, laufende Fahrt, Laden unterwegs)."""
+        z = logik._Z
+        zuletzt = None
+        for t in (
+            (z.get("ruhe") or {}).get("t"),
+            (z.get("fahrt") or {}).get("prev_t"),
+            (z.get("laden_u") or {}).get("t1"),
+        ):
+            if logik._dt(t) is not None:
+                zuletzt = logik._spaeter(zuletzt, t)
+        return zuletzt
+
+    @callback
+    def _start_pruefen(self, _hass: HomeAssistant | None = None) -> None:
+        """Nach dem Start: was während des Neustarts kam, gleich verarbeiten – neuere Fahrzeugdaten (sonst
+        bliebe z. B. eine Fahrt bis zur nächsten Abfrage offen) und eine inzwischen abgesteckte Wallbox."""
+        if not self.status["bereit"]:
+            return
+        lh = logik._Z.get("laden_h")
+        if lh is not None and self._wb_wert(self._wert(self.rollen.get(logik.WP_AUTO, ""))) == "no car":
+            self.entry.async_create_background_task(self.hass, self._wb_verarbeiten("no car"), "fahrtenbuch_wallbox")
+        s = logik._baue_datenstand(self._werte_jetzt())
+        if s is None:
+            return
+        zuletzt = self._zuletzt_verarbeitet()
+        if zuletzt is None or logik._dt(s["t"]) > logik._dt(zuletzt):
+            if self._mg_timer is not None:
+                self._mg_timer()
+            self._mg_timer = async_call_later(self.hass, MG_PAUSE_S, self._mg_faellig)
 
     @callback
     def _erstimport_planen(self, _hass: HomeAssistant | None = None) -> None:

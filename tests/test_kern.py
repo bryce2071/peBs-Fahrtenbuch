@@ -78,7 +78,7 @@ async def test_start_mit_vorhandenem_buch_legt_sensoren_mit_alten_ids_an(hass: h
     assert s.attributes["version"] == 5
     assert s.attributes["namen"] == {"e": "Stromer", "v": "Benziner", "firma": "Werk"}
     assert s.attributes["annahme_l100"] == 8.0
-    assert hass.extra_js == ["/fahrtenbuch_dateien/fahrtenbuch-karte.js?v=1.2.0"]
+    assert hass.extra_js == ["/fahrtenbuch_dateien/fahrtenbuch-karte.js?v=1.2.1"]
 
 
 async def test_pyscript_fassung_blockiert(hass: ha_attrappe.FakeHass) -> None:
@@ -114,6 +114,7 @@ async def test_fahrt_live_erkannt(hass: ha_attrappe.FakeHass) -> None:
 
 async def test_nur_attribut_aenderung_loest_nichts_aus(hass: ha_attrappe.FakeHass) -> None:
     await mit_buch(hass)
+    await hass.spaeter_ausloesen()  # Prüfung nach dem Start
     alt = hass.states.get(UPD)
     hass.zustand_aendern(UPD, alt.state, {"neu": 1})
     assert hass.spaeter == []
@@ -346,3 +347,50 @@ async def test_entladen_meldet_alles_ab(hass: ha_attrappe.FakeHass) -> None:
     await entry.entladen()
     assert all(not v for v in hass.beobachter.values())
     assert hass.zeitplan == [] and hass.extra_js == []
+
+
+async def test_neustart_waehrend_einer_fahrt_schliesst_sie_gleich(hass: ha_attrappe.FakeHass) -> None:
+    """Kam das Parken während des Neustarts, wird die Fahrt gleich nach dem Start abgeschlossen."""
+    entry = await mit_buch(hass)
+    await hass.spaeter_ausloesen()
+    await datenstand(hass, 1)
+    await datenstand(hass, 20, pm="On", odo="10030", soc="70", ort=(52.02, 10.05, []))
+    assert logik._Z["fahrt"] is not None
+    await entry.entladen()
+    # Während des Neustarts: geparkt bei der Arbeit, Wallbox abgesteckt
+    ha_attrappe.UHR.vor(minutes=10)
+    for eid, wert in (("sensor.auto_zuendung", "Off"), ("sensor.auto_km", "10041"), ("sensor.auto_akku", "66")):
+        hass.states.setzen(eid, wert)
+    hass.states.setzen(
+        "device_tracker.auto", "x", {"latitude": ARBEIT[0], "longitude": ARBEIT[1], "in_zones": ["zone.arbeit"]}
+    )
+    hass.states.setzen(UPD, ha_attrappe.UHR.utcnow().isoformat())
+    hass.config_entries.liste.clear()
+    await einrichten(hass)
+    assert len(hass.spaeter) == 1
+    await hass.spaeter_ausloesen()
+    buch = datei_lesen(hass)
+    assert len(buch["fahrten"]) == 1 and buch["fahrten"][0]["odo1"] == 10041
+    assert logik._Z["fahrt"] is None
+    # Unverändert nach einem weiteren Neustart: nichts doppelt
+    await hass.config_entries.liste[0].entladen()
+    hass.config_entries.liste.clear()
+    await einrichten(hass)
+    assert hass.spaeter == []
+
+
+async def test_neustart_mit_abgesteckter_wallbox_beendet_die_ladung(hass: ha_attrappe.FakeHass) -> None:
+    entry = await mit_buch(hass)
+    await hass.spaeter_ausloesen()
+    await datenstand(hass, 1, soc="40")
+    hass.zustand_aendern("sensor.wallbox_auto", "charging")
+    await hass.warten()
+    await entry.entladen()
+    hass.states.setzen("sensor.wallbox_zaehler", "1012.0", {"unit_of_measurement": "kWh"})
+    hass.states.setzen("sensor.wallbox_auto", "no car")
+    hass.config_entries.liste.clear()
+    await einrichten(hass)
+    await hass.warten()
+    lad = datei_lesen(hass)["ladungen"]
+    assert len(lad) == 1 and lad[0]["kwh"] == 12.0
+    assert logik._Z["laden_h"] is None

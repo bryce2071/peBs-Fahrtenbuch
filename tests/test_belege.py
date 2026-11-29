@@ -167,7 +167,7 @@ async def test_neue_rechnungsmail_loest_suche_aus(hass: ha_attrappe.FakeHass, po
 
 async def test_taeglich_und_nach_dem_start(hass: ha_attrappe.FakeHass, postfach: Postfach) -> None:
     await starten(hass)
-    assert [v for v, _ in hass.spaeter] == [90]
+    assert 90 in [v for v, _ in hass.spaeter]
     await hass.uhrzeit(7, 20)
     assert len(postfach.aufrufe) == 1
 
