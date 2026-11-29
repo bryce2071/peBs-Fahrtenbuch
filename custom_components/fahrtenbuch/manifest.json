@@ -1,0 +1,15 @@
+{
+  "domain": "fahrtenbuch",
+  "name": "Fahrtenbuch",
+  "after_dependencies": ["recorder", "imap"],
+  "codeowners": ["@bryce2071"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http"],
+  "documentation": "https://github.com/bryce2071/peBs-Fahrtenbuch",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/bryce2071/peBs-Fahrtenbuch/issues",
+  "requirements": ["pypdf>=4.0.0"],
+  "single_config_entry": true,
+  "version": "1.2.0"
+}

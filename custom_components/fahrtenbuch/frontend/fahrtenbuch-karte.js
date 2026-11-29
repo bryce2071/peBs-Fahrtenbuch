@@ -1,0 +1,1881 @@
+/*
+ * Fahrtenbuch-Karte – Lovelace-Karte für das Fahrtenbuch mit Verbrauchsermittlung (Integration „Fahrtenbuch“).
+ *
+ * - Kacheln: E-Auto kWh/100 km (ab Steckdose) und €/100 km, Verbrenner l/100 km und €/100 km
+ * - Fahrten (E-Auto): nach Tagen, Start → Ziel, km, Akku vorher/nachher, kWh/100 km, Kosten;
+ *   antippen = Details, Start/Ziel benennen (auch für alle Fahrten an diesem Ort), Fahrer, Notiz, löschen
+ * - Laden (E-Auto): Ort, Akku vorher → nachher, kWh (Wallbox gemessen oder geschätzt), Sonnenanteil, Kosten,
+ *   Verbrauch seit der letzten Ladung; kWh und Preis eintragen, Preis für den Ort merken
+ * - Tanken (Verbrenner): „+ Tanken“ mit Datum, km-Stand, Litern, €/l (Vorschlag: aktueller Benzinpreis) und Betrag;
+ *   Verbrauch nach der Volltank-Methode
+ * - Übersicht: Monat und gesamt, Vergleich E-Auto ↔ Verbrenner (ohne Tankungen mit dem angenommenen Verbrauch)
+ * - Summen: geladene kWh und bezahlte € je Tag (Monat oben), Monat (dessen Jahr) oder Jahr – nach Ort
+ *   (kostenloser Ladeort, Zuhause, Auswärts) oder nach Kosten (kostenlos, kostengünstig, teuer); Diagramm und Tabelle
+ * - Daten über den Dienst fahrtenbuch.liste (ältere Pyscript-Fassung: pyscript.fahrtenbuch_liste); lädt neu, wenn
+ *   sich sensor.fahrtenbuch (Attribut version) ändert. Die Namen der Autos und des kostenlosen Ladeorts kommen aus
+ *   der Einrichtung der Integration.
+ *
+ * Konfiguration (alles optional außer type):
+ *   type: custom:fahrtenbuch-karte
+ *   titel: ""
+ *   tab: fahrten | laden | tanken | uebersicht | summen
+ *   personen: [Anna, Ben]          # Fahrer zum Antippen
+ */
+const FBK_VERSION = "1.2.0";
+const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
+const WT_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
+const TABS = [
+  ["fahrten", "Fahrten"],
+  ["laden", "Laden"],
+  ["tanken", "Tanken"],
+  ["uebersicht", "Übersicht"],
+  ["summen", "Summen"],
+];
+const NB = " "; // geschütztes Leerzeichen (U+00A0) zwischen Zahl und Einheit
+const KWH100 = `kWh/100${NB}km`;
+const STANDARD = {
+  titel: "",
+  tab: "fahrten",
+  personen: [],
+  sensor: "sensor.fahrtenbuch",
+  astra_annahme: "", // nur für die ältere Pyscript-Fassung: Helfer mit dem angenommenen Verbrauch des Verbrenners
+};
+// Herkunft der geladenen Energie – feste Reihenfolge = Reihenfolge im Balken und in der Legende
+export const ENERGIE = [
+  ["sonne_kwh", "Sonne", "s1"],
+  ["netz_kwh", "Netz zuhause", "s2"],
+  ["firma_kwh", "kostenlos", "s3"],
+  ["unterwegs_kwh", "unterwegs", "s4"],
+];
+// Anzeigenamen aus der Einrichtung der Integration (Antwort von fahrtenbuch.liste: namen)
+export const NAMEN = { e: "E-Auto", v: "Verbrenner", firma: "" };
+
+// ---------- reine Hilfsfunktionen (ohne DOM, in Node testbar) ----------
+
+export function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+export function istZahl(x) {
+  return x !== null && x !== undefined && x !== "" && typeof x !== "boolean" && Number.isFinite(Number(x));
+}
+
+// Zahl im deutschen Format (1.234,5); „–“, wenn es keine Zahl ist
+export function zahl(x, st = 1) {
+  if (!istZahl(x)) return "–";
+  const n = Number(x);
+  const f = Math.abs(n).toFixed(st);
+  const [g, k] = f.split(".");
+  const neg = n < 0 && Number(f) !== 0;
+  return (neg ? "−" : "") + g.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + (k ? "," + k : "");
+}
+
+export function km(x) {
+  return istZahl(x) ? zahl(x, 0) + NB + "km" : "–";
+}
+
+export function eur(x) {
+  return istZahl(x) ? zahl(x, 2) + NB + "€" : "–";
+}
+
+// Prozent ohne Leerzeichen: „39%“
+export function pct(x) {
+  return istZahl(x) ? zahl(Math.round(Number(x)), 0) + "%" : "–";
+}
+
+export function pct1(x) {
+  return istZahl(x) ? zahl(x, 1) + "%" : "–";
+}
+
+// Wert für ein Eingabefeld: 0.38 → "0,38", leer ohne Wert
+export function feldWert(x) {
+  return istZahl(x) ? String(Number(x)).replace(".", ",") : "";
+}
+
+export function pad(n) {
+  return String(n).padStart(2, "0");
+}
+
+// Uhrzeit aus ISO-Zeit mit Ortszeit-Versatz („2026-11-20T07:42:50+01:00“ → „07:42“)
+export function hm(iso) {
+  const s = String(iso || "");
+  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(s) ? s.slice(11, 16) : "";
+}
+
+export function tagVon(iso) {
+  return String(iso || "").slice(0, 10);
+}
+
+export function dParse(s) {
+  const [y, m, d] = String(s).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+export function dStr(dt) {
+  return `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
+}
+
+export function dAdd(s, n) {
+  const dt = dParse(s);
+  dt.setUTCDate(dt.getUTCDate() + n);
+  return dStr(dt);
+}
+
+export function dWt(s) {
+  return (dParse(s).getUTCDay() + 6) % 7; // 0 = Montag
+}
+
+export function datumKurz(s) {
+  return `${WT[dWt(s)]} ${s.slice(8, 10)}.${s.slice(5, 7)}.`;
+}
+
+export function datumLang(s) {
+  return `${WT_LANG[dWt(s)]}, ${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)}`;
+}
+
+export function monatText(m) {
+  const [y, mo] = String(m || "").split("-").map(Number);
+  return y && mo >= 1 && mo <= 12 ? `${MONATE[mo - 1]} ${y}` : "";
+}
+
+export function tagTitel(d, heute) {
+  const kurz = `${WT_LANG[dWt(d)]}, ${d.slice(8, 10)}.${d.slice(5, 7)}.`;
+  if (d === heute) return "Heute · " + kurz;
+  if (heute && d === dAdd(heute, -1)) return "Gestern · " + kurz;
+  return kurz;
+}
+
+export function minutenZwischen(a, b) {
+  const x = Date.parse(a);
+  const y = Date.parse(b);
+  return Number.isFinite(x) && Number.isFinite(y) ? Math.round((y - x) / 60000) : null;
+}
+
+export function dauerText(min) {
+  if (min === null || min === undefined || !(min >= 0)) return "";
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  const r = min % 60;
+  return r ? `${h} h ${r} min` : `${h} h`;
+}
+
+// heutiges Datum in der Zeitzone von Home Assistant
+export function heuteIn(tz, date = new Date()) {
+  try {
+    const p = {};
+    for (const x of new Intl.DateTimeFormat("en-CA", { timeZone: tz || undefined, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date)) p[x.type] = x.value;
+    return `${p.year}-${p.month}-${p.day}`;
+  } catch (e) {
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  }
+}
+
+// Zahl aus einem Eingabefeld: „1,5“, „1.5“, „1.234,50“ – null = leer, NaN = keine Zahl
+export function zahlLesen(s) {
+  let t = String(s ?? "").trim().replace(/\s/g, "").replace(/(€|ct|kwh|km|l)$/i, "");
+  if (t === "") return null;
+  if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  if (!/^-?\d*\.?\d+$/.test(t)) return NaN;
+  return Number(t);
+}
+
+// km-Stand aus einem Eingabefeld: „123.456“ = 123456
+export function kmLesen(s) {
+  const t = String(s ?? "").trim().replace(/[\s.']/g, "").replace(/km$/i, "");
+  if (t === "") return null;
+  return /^\d+$/.test(t) ? parseInt(t, 10) : NaN;
+}
+
+export function gruppieren(liste, fn) {
+  const aus = [];
+  for (const x of liste) {
+    const k = fn(x);
+    if (!aus.length || aus[aus.length - 1].k !== k) aus.push({ k, eintraege: [] });
+    aus[aus.length - 1].eintraege.push(x);
+  }
+  return aus;
+}
+
+function summeVon(liste, feld) {
+  return liste.reduce((s, x) => s + (istZahl(x[feld]) ? Number(x[feld]) : 0), 0);
+}
+
+// Verbrenner mit angenommenem Verbrauch (l/100 km × aktueller Benzinpreis)
+export function astraAnnahme(daten, annahme) {
+  const preis = Number(((daten && daten.einstellungen) || {}).benzinpreis);
+  const a = Number(annahme);
+  if (a > 0 && preis > 0) return { l100: a, eur100: a * preis, art: "annahme" };
+  return { l100: null, eur100: null, art: "" };
+}
+
+// Verbrenner-Werte für die Kachel: Monat, sonst gesamt, sonst Annahme
+export function astraWerte(daten, annahme) {
+  const m = ((daten && daten.summe_monat) || {}).astra || {};
+  const g = ((daten && daten.summe_gesamt) || {}).astra || {};
+  if (istZahl(m.l100)) return { l100: Number(m.l100), eur100: istZahl(m.eur100) ? Number(m.eur100) : null, art: "monat" };
+  if (istZahl(g.l100)) return { l100: Number(g.l100), eur100: istZahl(g.eur100) ? Number(g.eur100) : null, art: "gesamt" };
+  return astraAnnahme(daten, annahme);
+}
+
+// Verbrenner-Wert für den Vergleich: gemessen (gesamt), sonst Annahme
+export function astraVergleich(daten, annahme) {
+  const g = ((daten && daten.summe_gesamt) || {}).astra || {};
+  if (istZahl(g.eur100)) return { l100: istZahl(g.l100) ? Number(g.l100) : null, eur100: Number(g.eur100), art: "gemessen" };
+  return astraAnnahme(daten, annahme);
+}
+
+// Was hätten die Kilometer des E-Autos mit dem Verbrenner gekostet?
+export function vergleich(mg, astra) {
+  if (!mg || !(Number(mg.km) > 0) || !astra || !istZahl(astra.eur100)) return null;
+  const kmMg = Number(mg.km);
+  const mgEur = istZahl(mg.eur_100) ? (kmMg * Number(mg.eur_100)) / 100 : istZahl(mg.fahrkosten) ? Number(mg.fahrkosten) : null;
+  if (mgEur === null) return null;
+  const astraEur = (kmMg * Number(astra.eur100)) / 100;
+  return { km: kmMg, mgEur, astraEur, diff: astraEur - mgEur };
+}
+
+export function vergleichText(v, astra) {
+  if (!v) return "";
+  const basis = astra && astra.art === "annahme" ? ` (angenommen ${zahl(astra.l100, 1)}${NB}l/100${NB}km zum aktuellen Benzinpreis)` : "";
+  const t = `Mit dem ${NAMEN.v} hätten die ${km(v.km)} etwa ${eur(v.astraEur)} gekostet${basis}, mit dem ${NAMEN.e} ${eur(v.mgEur)}`;
+  if (v.diff >= 0.5) return `${t} – rund ${eur(v.diff)} gespart.`;
+  if (v.diff <= -0.5) return `${t} – der ${NAMEN.v} wäre ${eur(-v.diff)} günstiger gewesen.`;
+  return `${t} – etwa gleich teuer.`;
+}
+
+export function energieTeile(mg) {
+  const teile = ENERGIE.map(([k, name, cls]) => ({ name, cls, kwh: istZahl(mg && mg[k]) ? Math.max(0, Number(mg[k])) : 0 }));
+  const summe = teile.reduce((s, t) => s + t.kwh, 0);
+  return { summe, teile: teile.map((t) => ({ ...t, anteil: summe > 0 ? t.kwh / summe : 0 })) };
+}
+
+// Daten für fahrtenbuch.tanken aus dem Formular
+export function tankDaten(f) {
+  const kmw = kmLesen(f.km);
+  const l = zahlLesen(f.liter);
+  const p = zahlLesen(f.preis);
+  const b = zahlLesen(f.betrag);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(f.datum || ""))) return { fehler: "Bitte ein Datum wählen." };
+  if (!(kmw > 0)) return { fehler: "Bitte den km-Stand angeben (nur Ziffern)." };
+  if (!(l > 0)) return { fehler: "Bitte die getankten Liter angeben." };
+  if (Number.isNaN(p) || (p !== null && p < 0)) return { fehler: "Der Preis je Liter ist keine Zahl." };
+  if (Number.isNaN(b) || (b !== null && b < 0)) return { fehler: "Der Betrag ist keine Zahl." };
+  const daten = { datum: f.datum, km: kmw, liter: l, voll: !!f.voll, notiz: String(f.notiz || "").trim() };
+  if (f.betragGetippt && b > 0) {
+    daten.betrag = b;
+    if (f.preisGetippt && p > 0) daten.preis_l = p;
+  } else if (p > 0) {
+    daten.preis_l = p;
+  }
+  if (f.id) daten.id = f.id;
+  return { daten };
+}
+
+export function tankHinweis(f) {
+  const l = zahlLesen(f.liter);
+  const p = zahlLesen(f.preis);
+  const b = zahlLesen(f.betrag);
+  if (f.betragGetippt && b > 0 && l > 0) return `= ${zahl(b / l, 3)}${NB}€/l`;
+  if (l > 0 && p > 0) return `= ${eur(l * p)}`;
+  return "";
+}
+
+function icon(name) {
+  return `<ha-icon icon="${name}"></ha-icon>`;
+}
+
+function offenIcon(t) {
+  if (/lädt/.test(t)) return "mdi:ev-station";
+  if (/Wallbox/.test(t)) return "mdi:power-plug";
+  return "mdi:car";
+}
+
+// ---------- Darstellung der Karte (liefert HTML-Text) ----------
+
+export function kachelnHtml(m) {
+  const d = m.daten;
+  const mg = d.summe_monat.mg;
+  const steck = istZahl(mg.verbrauch_steckdose);
+  const v = steck ? mg.verbrauch_steckdose : mg.verbrauch_akku;
+  const a = astraWerte(d, m.annahme);
+  const am = d.summe_monat.astra || {};
+  const aSub =
+    a.art === "monat" ? `${km(am.km)} · ${am.tankungen} Tankung${am.tankungen === 1 ? "" : "en"}`
+      : a.art === "gesamt" ? "gesamt"
+        : a.art === "annahme" ? "angenommener Verbrauch"
+          : "noch keine Tankung";
+  const ca = a.art === "annahme" ? "≈" : "";
+  return `<div class="kacheln">
+  <button class="kachel" data-a="tab" data-v="fahrten">
+    <div class="kl">${icon("mdi:car-electric")}<span>${esc(NAMEN.e)}</span></div>
+    <div class="kw"><b>${zahl(v, 1)}</b><span>kWh/100 km</span></div>
+    <div class="kw"><b>${zahl(mg.eur_100, 2)}</b><span>€/100 km</span></div>
+    <div class="ks">${esc(km(mg.km))}${steck ? " · ab Steckdose" : istZahl(v) ? " · laut Auto" : ""}</div>
+  </button>
+  <button class="kachel" data-a="tab" data-v="tanken">
+    <div class="kl">${icon("mdi:gas-station")}<span>${esc(NAMEN.v)}</span></div>
+    <div class="kw"><b>${ca}${zahl(a.l100, 1)}</b><span>l/100 km</span></div>
+    <div class="kw"><b>${ca}${zahl(a.eur100, 2)}</b><span>€/100 km</span></div>
+    <div class="ks">${esc(aSub)}</div>
+  </button>
+</div>`;
+}
+
+export function fahrtZeileHtml(f) {
+  const ca = f.ca ? "~" : "";
+  const plus = tagVon(f.ende) && tagVon(f.ende) !== tagVon(f.start) ? "<sup>+1</sup>" : "";
+  const teile = [`${f.akku_start_geschaetzt ? "≈" : ""}${pct(f.akku_start)} → ${pct(f.akku_ende)}`];
+  if (f.laden_dazwischen) teile.push("zwischendurch geladen");
+  else if (istZahl(f.kwh_100)) teile.push(`${f.kwh_quelle === "aus Akku-%" ? "≈" : ""}${zahl(f.kwh_100, 1)}${NB}${KWH100}`);
+  if (istZahl(f.eur)) teile.push(eur(f.eur));
+  return `<div class="z" data-a="fahrt" data-id="${esc(f.id)}" role="button" tabindex="0">
+  <div class="zt"><b>${ca}${esc(hm(f.start))}</b><span>${ca}${esc(hm(f.ende))}${plus}</span></div>
+  <div class="zm">
+    <div class="z1"><span class="weg">${esc(f.von || "?")} → ${esc(f.nach || "?")}</span></div>
+    <div class="z2"><span>${esc(teile.join(" · "))}</span>${f.fahrer ? `<span class="chip">${esc(f.fahrer)}</span>` : ""}${f.notiz ? icon("mdi:note-text-outline") : ""}</div>
+  </div>
+  <div class="zr">${esc(km(f.km))}</div>
+</div>`;
+}
+
+export function fahrtenHtml(m) {
+  const d = m.daten;
+  const liste = d.fahrten || [];
+  const s = d.summe_monat.mg;
+  if (!liste.length) return `<div class="leer">Keine Fahrten im ${esc(monatText(m.monat))}.</div>`;
+  const kopf = [`${s.fahrten} Fahrt${s.fahrten === 1 ? "" : "en"}`, km(s.km)];
+  if (istZahl(s.verbrauch_akku)) kopf.push(`Ø ${zahl(s.verbrauch_akku, 1)}${NB}${KWH100} laut Auto`);
+  if (istZahl(s.fahrkosten)) kopf.push(`Strom ${eur(s.fahrkosten)}`);
+  let html = `<div class="summe">${esc(kopf.join(" · "))}</div>`;
+  for (const g of gruppieren(liste, (f) => tagVon(f.start))) {
+    const kosten = g.eintraege.some((f) => istZahl(f.eur)) ? " · " + eur(summeVon(g.eintraege, "eur")) : "";
+    html += `<div class="tag-kopf"><span>${esc(tagTitel(g.k, m.heute))}</span><span>${esc(km(summeVon(g.eintraege, "km")) + kosten)}</span></div>`;
+    html += g.eintraege.map(fahrtZeileHtml).join("");
+  }
+  return html;
+}
+
+export function ladungZeileHtml(l) {
+  const badges = [];
+  if (l.dc) badges.push(`<span class="badge">DC</span>`);
+  if (l.art === "zuhause" && istZahl(l.sonne_pct) && Number(l.sonne_pct) >= 1) badges.push(`<span class="badge">${icon("mdi:white-balance-sunny")}${esc(pct(l.sonne_pct))}</span>`);
+  const teile = [`${pct(l.akku_vor)} → ${l.akku_nach_geschaetzt ? "≈" : ""}${pct(l.akku_nach)}`];
+  if (istZahl(l.kwh)) teile.push(`${l.kwh_quelle === "geschätzt" ? "≈" : ""}${zahl(l.kwh, 1)}${NB}kWh`);
+  let rechts;
+  if (istZahl(l.eur)) rechts = Number(l.eur) === 0 ? `<span class="gratis">kostenlos</span>` : esc(eur(l.eur));
+  else rechts = istZahl(l.kwh) ? `<span class="badge warn">${icon("mdi:tag-outline")}Preis?</span>` : "–";
+  const seit = istZahl(l.km_seit) ? `seit letzter Ladung ${km(l.km_seit)}${istZahl(l.verbrauch_seit) ? " · " + zahl(l.verbrauch_seit, 1) + NB + KWH100 : ""}` : "";
+  return `<div class="z" data-a="ladung" data-id="${esc(l.id)}" role="button" tabindex="0">
+  <div class="zt"><b>${esc(hm(l.start))}</b><span>${esc(hm(l.ende))}${tagVon(l.ende) && tagVon(l.ende) !== tagVon(l.start) ? "<sup>+1</sup>" : ""}</span></div>
+  <div class="zm">
+    <div class="z1"><span class="weg">${esc(l.ort || "?")}</span>${badges.join("")}</div>
+    <div class="z2"><span>${esc(teile.join(" · "))}</span>${l.notiz ? icon("mdi:note-text-outline") : ""}</div>
+    ${seit ? `<div class="z3">${esc(seit)}</div>` : ""}
+  </div>
+  <div class="zr">${rechts}</div>
+</div>`;
+}
+
+export function energieBalkenHtml(e) {
+  if (!(e.summe > 0)) return "";
+  const teile = e.teile.filter((t) => t.kwh > 0);
+  const text = (t) => `${t.name}: ${zahl(t.kwh, 1)} kWh (${pct(t.anteil * 100)})`;
+  return `<div class="mix">
+  <div class="balken" role="img" aria-label="${esc("Geladene Energie – " + teile.map(text).join(", "))}">${teile.map((t) => `<span class="${t.cls}" style="flex-grow:${t.kwh.toFixed(3)}" title="${esc(text(t))}"></span>`).join("")}</div>
+  <div class="legende">${teile.map((t) => `<span><i class="${t.cls}"></i>${esc(t.name)} ${esc(zahl(t.kwh, 1))} kWh</span>`).join("")}</div>
+</div>`;
+}
+
+export function ladenHtml(m) {
+  const d = m.daten;
+  const s = d.summe_monat.mg;
+  const liste = d.ladungen || [];
+  if (!liste.length) return `<div class="leer">Keine Ladungen im ${esc(monatText(m.monat))}.</div>`;
+  let html = `<div class="summe">${esc(`${s.ladungen} Ladung${s.ladungen === 1 ? "" : "en"} · ${zahl(s.geladen_kwh, 1)} kWh · ${eur(s.ladekosten)} bezahlt`)}</div>`;
+  if (s.ohne_preis) {
+    html += `<div class="hinweis warn">${icon("mdi:tag-outline")}<span>${s.ohne_preis === 1 ? "Eine Ladung hat" : `${s.ohne_preis} Ladungen haben`} noch keinen Preis – antippen und eintragen.</span></div>`;
+  }
+  html += energieBalkenHtml(energieTeile(s));
+  for (const g of gruppieren(liste, (l) => tagVon(l.start))) {
+    const kosten = g.eintraege.some((l) => istZahl(l.eur)) ? " · " + eur(summeVon(g.eintraege, "eur")) : "";
+    html += `<div class="tag-kopf"><span>${esc(tagTitel(g.k, m.heute))}</span><span>${esc(zahl(summeVon(g.eintraege, "kwh"), 1) + NB + "kWh" + kosten)}</span></div>`;
+    html += g.eintraege.map(ladungZeileHtml).join("");
+  }
+  return html;
+}
+
+export function tankungZeileHtml(t) {
+  const d = String(t.datum || "");
+  const z2 = [km(t.km_stand)];
+  if (istZahl(t.km_seit)) z2.push(`+${zahl(t.km_seit, 0)} km`);
+  let z3;
+  if (istZahl(t.l100)) z3 = `${zahl(t.l100, 1)}${NB}l/100${NB}km · ${zahl(t.eur100, 2)}${NB}€/100${NB}km`;
+  else z3 = t.voll ? "Verbrauch ab der nächsten Volltankung" : "Teilbetankung – zählt bei der nächsten Volltankung mit";
+  return `<div class="z" data-a="tankung" data-id="${esc(t.id)}" role="button" tabindex="0">
+  <div class="zt"><b>${esc(d.slice(8, 10))}.${esc(d.slice(5, 7))}.</b><span>${esc(d.slice(0, 4))}</span></div>
+  <div class="zm">
+    <div class="z1"><span class="weg">${esc(`${zahl(t.liter, 2)} l · ${zahl(t.preis_l, 3)}${NB}€/l`)}</span>${t.voll ? "" : `<span class="badge">Teil</span>`}</div>
+    <div class="z2"><span>${esc(z2.join(" · "))}</span>${t.notiz ? icon("mdi:note-text-outline") : ""}</div>
+    <div class="z3">${esc(z3)}</div>
+  </div>
+  <div class="zr">${esc(eur(t.eur))}</div>
+</div>`;
+}
+
+export function tankenHtml(m) {
+  const d = m.daten;
+  const liste = d.tankungen || [];
+  const g = d.summe_gesamt.astra || {};
+  let html = `<div class="leiste"><button class="knopf" data-a="tanken-neu">${icon("mdi:plus")}Tanken</button>`;
+  if (istZahl(g.l100)) html += `<span class="klein">gesamt ${esc(zahl(g.l100, 1))}${NB}l/100${NB}km · ${esc(zahl(g.eur100, 2))}${NB}€/100${NB}km</span>`;
+  html += `</div>`;
+  if (!liste.length) {
+    return `${html}<div class="leer">Noch keine Tankung eingetragen.<br>Beim Tanken Liter, km-Stand und Preis eintragen – ab der zweiten Volltankung steht hier der Verbrauch.</div>`;
+  }
+  return html + `<div class="klein liste-info">alle Tankungen (${esc(NAMEN.v)})</div>` + liste.map(tankungZeileHtml).join("");
+}
+
+function vergleichTabelle(s, av) {
+  const mg = s.mg;
+  const a = s.astra || {};
+  const hatAstra = Number(a.tankungen) > 0;
+  const mgV = istZahl(mg.verbrauch_steckdose) ? `${zahl(mg.verbrauch_steckdose, 1)}${NB}kWh` : istZahl(mg.verbrauch_akku) ? `${zahl(mg.verbrauch_akku, 1)}${NB}kWh` : "–";
+  const aV = istZahl(a.l100) ? `${zahl(a.l100, 1)} l` : av && av.art === "annahme" ? `≈${zahl(av.l100, 1)} l` : "–";
+  const aE = istZahl(a.eur100) ? eur(a.eur100) : av && av.art === "annahme" ? `≈${eur(av.eur100)}` : "–";
+  const zeilen = [
+    ["Strecke", km(mg.km), hatAstra && Number(a.km) > 0 ? km(a.km) : "–"],
+    ["Verbrauch je 100 km", mgV, aV],
+    ["Kosten je 100 km", istZahl(mg.eur_100) ? eur(mg.eur_100) : "–", aE],
+    ["Geladen / getankt", `${zahl(mg.geladen_kwh, 1)}${NB}kWh`, hatAstra ? `${zahl(a.liter, 1)} l` : "–"],
+    ["Bezahlt", eur(mg.ladekosten), hatAstra ? eur(a.eur) : "–"],
+  ];
+  return `<table class="vgl"><thead><tr><th></th><th>${esc(NAMEN.e)}</th><th>${esc(NAMEN.v)}</th></tr></thead><tbody>${zeilen
+    .map((z) => `<tr><td>${esc(z[0])}</td><td>${esc(z[1])}</td><td>${esc(z[2])}</td></tr>`)
+    .join("")}</tbody></table>`;
+}
+
+function blockHtml(titel, s, av) {
+  const mg = s.mg;
+  const v = vergleich(mg, av);
+  const notizen = [];
+  if (istZahl(mg.verbrauch_steckdose) && istZahl(mg.verbrauch_akku)) {
+    notizen.push(`Verbrauch ${NAMEN.e} ab Steckdose: gemessen über ${km(mg.steckdose_km)} von Ladung zu Ladung. Der Verbrauchszähler des Autos zeigt ${zahl(mg.verbrauch_akku, 1)}${NB}${KWH100}.`);
+  } else if (!istZahl(mg.verbrauch_steckdose) && istZahl(mg.verbrauch_akku)) {
+    notizen.push(`Verbrauch ${NAMEN.e} laut Verbrauchszähler des Autos (für den Wert ab Steckdose fehlen noch Ladungen).`);
+  }
+  if (mg.ohne_preis) notizen.push(`${mg.ohne_preis === 1 ? "Eine Ladung hat" : `${mg.ohne_preis} Ladungen haben`} noch keinen Preis.`);
+  return `<div class="block">
+  <h3>${esc(titel)}</h3>
+  ${vergleichTabelle(s, av)}
+  ${v ? `<p class="fazit">${icon("mdi:scale-balance")}<span>${esc(vergleichText(v, av))}</span></p>` : ""}
+  ${notizen.length ? `<p class="klein notiz">${esc(notizen.join(" "))}</p>` : ""}
+</div>`;
+}
+
+export function uebersichtHtml(m) {
+  const d = m.daten;
+  const av = astraVergleich(d, m.annahme);
+  let html = blockHtml(monatText(m.monat), d.summe_monat, av);
+  const e = energieTeile(d.summe_monat.mg);
+  if (e.summe > 0) html += `<div class="block"><h3>Woher kam der Strom? (${esc(monatText(m.monat))})</h3>${energieBalkenHtml(e)}</div>`;
+  if (JSON.stringify(d.summe_gesamt) !== JSON.stringify(d.summe_monat)) html += blockHtml("Gesamt", d.summe_gesamt, av);
+  const monate = (d.uebersicht || []).slice().sort((x, y) => (x.monat < y.monat ? 1 : -1));
+  if (monate.length > 1) {
+    html += `<div class="block"><h3>Nach Monaten</h3>${monate
+      .map((x) => {
+        const mg = x.mg;
+        const a = x.astra || {};
+        const mgT = `${NAMEN.e} ${km(mg.km)}${istZahl(mg.eur_100) ? " · " + zahl(mg.eur_100, 2) + NB + "€/100" + NB + "km" : ""}`;
+        const aT = Number(a.tankungen) > 0 ? `${NAMEN.v} ${zahl(a.liter, 1)}${NB}l · ${eur(a.eur)}${istZahl(a.l100) ? " · " + zahl(a.l100, 1) + NB + "l/100" + NB + "km" : ""}` : `${NAMEN.v} –`;
+        return `<div class="mz"><span class="mn">${esc(monatText(x.monat))}</span><span>${esc(mgT)}</span><span>${esc(aT)}</span></div>`;
+      })
+      .join("")}</div>`;
+  }
+  return html;
+}
+
+// ---------- Summen je Tag, Monat und Jahr (Tab „Summen“) ----------
+
+// Zwei Sichten auf dieselben Ladungen. Reihenfolge = Stapel von unten nach oben und Legende.
+// Farben: „Nach Ort“ wie die Ladeorte im Tab „Laden“ (kostenloser Ladeort, Netz zuhause, unterwegs);
+// „Nach Kosten“ ist geordnet und bekommt deshalb Abstufungen eines Farbtons (hell = kostenlos, dunkel = teuer).
+export const SICHTEN = {
+  ort: {
+    name: "Nach Ort",
+    teile: [
+      { k: "firma", name: "kostenlos", kopf: "kostenlos", zusatz: "kostenlos", cls: "o1" },
+      { k: "zuhause", name: "Zuhause", kopf: "Zuhause", zusatz: "günstig", cls: "o2" },
+      { k: "auswaerts", name: "Auswärts", kopf: "Auswärts", zusatz: "ungünstig", cls: "o3" },
+    ],
+  },
+  kosten: {
+    name: "Nach Kosten",
+    teile: [
+      { k: "frei", name: "kostenlos", kopf: "kostenlos", zusatz: "Sonne zuhause", cls: "k1" },
+      { k: "guenstig", name: "kostengünstig", kopf: "kosten&shy;günstig", zusatz: "Netzstrom zuhause", cls: "k2" },
+      { k: "teuer", name: "teuer", kopf: "teuer", zusatz: "auswärts bezahlt", cls: "k3" },
+    ],
+  },
+};
+const ORT_TEILE = SICHTEN.ort.teile.slice();
+export const SICHT_LISTE = [["ort", "Nach Ort"], ["kosten", "Nach Kosten"]];
+
+// Namen übernehmen: Kacheln, Vergleich, Legenden und Summen zeigen dann die eigenen Bezeichnungen.
+// Ohne Ort mit kostenlosem Laden entfällt dessen Spalte bei „Nach Ort“.
+export function namenSetzen(n) {
+  const x = n && typeof n === "object" ? n : {};
+  NAMEN.e = String(x.e || "").trim() || "E-Auto";
+  NAMEN.v = String(x.v || "").trim() || "Verbrenner";
+  NAMEN.firma = String(x.firma || "").trim();
+  const firma = NAMEN.firma || "kostenlos";
+  ENERGIE[2][1] = firma;
+  ORT_TEILE[0].name = firma;
+  ORT_TEILE[0].kopf = esc(firma);
+  SICHTEN.ort.teile = NAMEN.firma ? ORT_TEILE.slice() : ORT_TEILE.slice(1);
+  SICHTEN.kosten.teile[0].zusatz = NAMEN.firma ? `${NAMEN.firma} und Sonne zuhause` : "Sonne zuhause";
+  return NAMEN;
+}
+export const ZEITRAEUME = [["tag", "Tag"], ["monat", "Monat"], ["jahr", "Jahr"]];
+export const MASSE = [["kwh", "kWh"], ["eur", "€"]];
+export const AW_STANDARD = { sicht: "ort", zeitraum: "tag", mass: "kwh" };
+const MON_KURZ = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"];
+
+export function awPruefen(aw) {
+  const x = { ...AW_STANDARD, ...(aw && typeof aw === "object" ? aw : {}) };
+  if (!SICHTEN[x.sicht]) x.sicht = AW_STANDARD.sicht;
+  if (!ZEITRAEUME.some(([k]) => k === x.zeitraum)) x.zeitraum = AW_STANDARD.zeitraum;
+  if (!MASSE.some(([k]) => k === x.mass)) x.mass = AW_STANDARD.mass;
+  return { sicht: x.sicht, zeitraum: x.zeitraum, mass: x.mass };
+}
+
+// Eine Ladung (Kurzform aus ladungen_alle) auf die Teile beider Sichten verteilen.
+// € = bezahlt: Sonnenstrom zählt 0 € (auch wenn das Fahrtenbuch ihn mit einem Wert ansetzt),
+// Der kostenlose Ladeort und Orte mit 0 € sind kostenlos. Ladungen ohne Preis zählen bei den kWh mit
+// (offen = Zahl der Ladungen ohne Preis, kb = kWh mit bekanntem Preis für den Durchschnittspreis).
+export function ladungAnteile(l) {
+  const a = { kwh: {}, eur: {}, offen: {}, kb: {} };
+  const plus = (k, kwh, e, offen) => {
+    a.kwh[k] = (a.kwh[k] || 0) + kwh;
+    a.eur[k] = (a.eur[k] || 0) + e;
+    if (offen) a.offen[k] = (a.offen[k] || 0) + 1;
+    else a.kb[k] = (a.kb[k] || 0) + kwh;
+  };
+  const kwh = istZahl(l && l.kwh) ? Math.max(0, Number(l.kwh)) : 0;
+  const hatEur = istZahl(l && l.eur);
+  const e = hatEur ? Math.max(0, Number(l.eur)) : 0;
+  const offen = !hatEur && kwh > 0;
+  if (l && l.art === "zuhause") {
+    const sonne = istZahl(l.sonne_kwh) ? Math.min(kwh, Math.max(0, Number(l.sonne_kwh))) : 0;
+    const bezahlt = hatEur ? Math.max(0, e - (istZahl(l.sonne_eur) ? Math.max(0, Number(l.sonne_eur)) : 0)) : 0;
+    plus("zuhause", kwh, bezahlt, offen);
+    if (hatEur && bezahlt === 0) plus("frei", kwh, 0, false);
+    else {
+      if (sonne > 0) plus("frei", sonne, 0, false);
+      plus("guenstig", kwh - sonne, bezahlt, offen);
+    }
+  } else {
+    plus(l && l.firma ? "firma" : "auswaerts", kwh, e, offen);
+    if (hatEur && e === 0) plus("frei", kwh, 0, false);
+    else plus("teuer", kwh, e, offen);
+  }
+  return a;
+}
+
+export function periodeVon(iso, zeitraum) {
+  const t = tagVon(iso);
+  return zeitraum === "jahr" ? t.slice(0, 4) : zeitraum === "monat" ? t.slice(0, 7) : t;
+}
+
+function tageImMonat(monat) {
+  const [y, m] = monat.split("-").map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}
+
+// Alle Zeiträume des Bereichs (auch leere): Tag = Tage des gewählten Monats,
+// Monat = Monate seines Jahres, Jahr = vom ersten Jahr mit Ladungen bis heute
+export function summenAchse(zeitraum, monat, heute, ladungen) {
+  const m = /^\d{4}-\d{2}$/.test(monat || "") ? monat : String(heute || "").slice(0, 7);
+  if (zeitraum === "tag") {
+    return Array.from({ length: tageImMonat(m) }, (_, i) => {
+      const k = `${m}-${pad(i + 1)}`;
+      return { k, kurz: String(i + 1), titel: datumKurz(k) };
+    });
+  }
+  if (zeitraum === "monat") {
+    const y = m.slice(0, 4);
+    return MON_KURZ.map((x, i) => ({ k: `${y}-${pad(i + 1)}`, kurz: x, titel: monatText(`${y}-${pad(i + 1)}`) }));
+  }
+  const jahre = (ladungen || []).map((l) => tagVon(l.t).slice(0, 4)).filter((x) => /^\d{4}$/.test(x)).map(Number);
+  const jetzt = Number(String(heute || "").slice(0, 4));
+  if (jetzt > 0) jahre.push(jetzt);
+  if (!jahre.length) return [];
+  const aus = [];
+  for (let y = Math.min(...jahre); y <= Math.max(...jahre); y++) aus.push({ k: String(y), kurz: String(y), titel: String(y) });
+  return aus;
+}
+
+export function bereichText(zeitraum, monat) {
+  if (zeitraum === "tag") return `${monatText(monat)} · je Tag`;
+  if (zeitraum === "monat") return `${String(monat || "").slice(0, 4)} · je Monat`;
+  return "Alle Jahre · je Jahr";
+}
+
+// Summen je Zeitraum und für den ganzen Bereich
+export function summen(ladungen, sicht, zeitraum, monat, heute) {
+  const teile = (SICHTEN[sicht] || SICHTEN.ort).teile;
+  const leer = () => ({ kwh: {}, eur: {}, offen: {}, kb: {}, ladungen: 0 });
+  const achse = summenAchse(zeitraum, monat, heute, ladungen).map((p) => ({ ...p, ...leer() }));
+  const idx = new Map(achse.map((p, i) => [p.k, i]));
+  const gesamt = leer();
+  const dazu = (z, a) => {
+    for (const t of teile) {
+      for (const f of ["kwh", "eur", "offen", "kb"]) z[f][t.k] = (z[f][t.k] || 0) + (a[f][t.k] || 0);
+    }
+    z.ladungen += 1;
+  };
+  for (const l of ladungen || []) {
+    const i = idx.get(periodeVon(l && l.t, zeitraum));
+    if (i === undefined) continue;
+    const a = ladungAnteile(l);
+    dazu(achse[i], a);
+    dazu(gesamt, a);
+  }
+  for (const z of [...achse, gesamt]) {
+    for (const t of teile) for (const f of ["kwh", "eur", "offen", "kb"]) z[f][t.k] = z[f][t.k] || 0;
+    z.summe_kwh = teile.reduce((s, t) => s + z.kwh[t.k], 0);
+    z.summe_eur = teile.reduce((s, t) => s + z.eur[t.k], 0);
+    z.offen_n = teile.reduce((s, t) => s + z.offen[t.k], 0);
+  }
+  return { teile, achse, gesamt };
+}
+
+// runde Achsenwerte: Schritt 1/2/2,5/5 × 10^n, höchstens fünf Abschnitte
+export function schoeneSkala(max) {
+  if (!(max > 0)) return { max: 1, schritt: 1, ticks: [0, 1] };
+  const roh = max / 5;
+  const p = Math.pow(10, Math.floor(Math.log10(roh)));
+  const schritt = [1, 2, 2.5, 5, 10].map((f) => f * p).find((s) => s >= roh - 1e-12);
+  const top = Math.ceil(max / schritt - 1e-9) * schritt;
+  const ticks = [];
+  for (let i = 0; i * schritt <= top + 1e-9; i++) ticks.push(Number((i * schritt).toFixed(6)));
+  return { max: top, schritt, ticks };
+}
+
+function wertText(x, mass) {
+  return mass === "eur" ? eur(x) : `${zahl(x, 1)}${NB}kWh`;
+}
+
+function segHtml(key, optionen, wert, label) {
+  return `<div class="seg" role="group" aria-label="${esc(label)}">${optionen
+    .map(([k, n]) => `<button data-a="aw" data-k="${key}" data-v="${k}" class="${k === wert ? "an" : ""}" aria-pressed="${k === wert}">${esc(n)}</button>`)
+    .join("")}</div>`;
+}
+
+// Summe des Bereichs je Teil (dient zugleich als Legende): kWh mit Anteil, bezahlte € und Ø-Preis
+export function summenBlockHtml(r) {
+  const g = r.gesamt;
+  const balken = r.teile.filter((t) => g.kwh[t.k] > 0);
+  const text = (t) => `${t.name}: ${zahl(g.kwh[t.k], 1)} kWh (${pct((g.kwh[t.k] / g.summe_kwh) * 100)})`;
+  const zeilen = r.teile.map((t) => {
+    const kwh = g.kwh[t.k];
+    const kb = g.kb[t.k];
+    const offen = g.offen[t.k];
+    const e = g.eur[t.k];
+    const schnitt = e > 0 && kb > 0.05 ? `Ø ${zahl((e / kb) * 100, 0)}${NB}ct/kWh` : "";
+    const betrag = offen ? (e > 0 ? `${eur(e)} + ${offen}${NB}ohne Preis` : `${offen}${NB}ohne Preis`) : eur(e);
+    const rechts = [betrag, schnitt].filter(Boolean).join(" · ");
+    return `<div class="st-z"><i class="${t.cls}"></i><span class="st-n">${esc(t.name)}</span><span class="st-w">${esc(zahl(kwh, 1) + NB + "kWh")} <span class="st-p">${esc(g.summe_kwh > 0 ? pct((kwh / g.summe_kwh) * 100) : "–")}</span></span>
+  <small>${esc(t.zusatz)}</small><small class="r">${esc(rechts)}</small></div>`;
+  });
+  const ges = `<div class="st-z ges"><i></i><span class="st-n">zusammen</span><span class="st-w">${esc(zahl(g.summe_kwh, 1) + NB + "kWh")} <span class="st-p">${esc(`${g.ladungen}${NB}Ladung${g.ladungen === 1 ? "" : "en"}`)}</span></span>
+  <small></small><small class="r">${esc(`${eur(g.summe_eur)} bezahlt` + (g.offen_n ? ` · ${g.offen_n}${NB}ohne Preis` : ""))}</small></div>`;
+  return `<div class="mix"><div class="balken" role="img" aria-label="${esc("Geladene Energie – " + balken.map(text).join(", "))}">${balken
+    .map((t) => `<span class="${t.cls}" style="flex-grow:${g.kwh[t.k].toFixed(3)}" title="${esc(text(t))}"></span>`)
+    .join("")}</div></div>
+<div class="st">${zeilen.join("")}${ges}</div>`;
+}
+
+// gestapelte Säulen je Zeitraum (kWh oder €); jede Säule ist Ziel für Zeiger, Antippen und Tastatur
+export function saeulenHtml(r, mass) {
+  const teile = r.teile;
+  const wert = (z, k) => (mass === "eur" ? z.eur[k] : z.kwh[k]);
+  const summe = (z) => (mass === "eur" ? z.summe_eur : z.summe_kwh);
+  const max = Math.max(0, ...r.achse.map(summe));
+  if (!(max > 0)) return `<div class="leer klein">${mass === "eur" ? "In diesem Zeitraum wurde nichts bezahlt." : "In diesem Zeitraum wurde nicht geladen."}</div>`;
+  const sk = schoeneSkala(max);
+  const nk = sk.schritt < 1 ? (sk.schritt * 10) % 1 ? 2 : 1 : sk.schritt % 1 ? 1 : 0;
+  const pos = (v) => ((v / sk.max) * 100).toFixed(2);
+  const viele = r.achse.length > 16;
+  const y = sk.ticks.map((t) => `<span style="bottom:${pos(t)}%">${esc(zahl(t, nk))}</span>`).join("");
+  const gitter = sk.ticks.map((t) => `<i style="bottom:${pos(t)}%"></i>`).join("");
+  const saeulen = r.achse
+    .map((z, i) => {
+      const s = summe(z);
+      const segs = teile
+        .filter((t) => wert(z, t.k) > 0)
+        .map((t) => `<span class="${t.cls}" style="flex-grow:${wert(z, t.k).toFixed(4)}"></span>`)
+        .join("");
+      const label = `${z.titel}: ${s > 0 ? teile.map((t) => `${t.name} ${wertText(wert(z, t.k), mass)}`).join(", ") + `, zusammen ${wertText(s, mass)}` : "nichts"}`;
+      return `<div class="sp" data-a="sp" data-i="${i}"${s > 0 ? ` tabindex="0" aria-label="${esc(label)}"` : ` aria-hidden="true"`}><div class="sb" style="height:${pos(s)}%">${segs}</div></div>`;
+    })
+    .join("");
+  const x = r.achse.map((z, i) => `<span>${!viele || i === 0 || (i + 1) % 5 === 0 ? esc(z.kurz) : ""}</span>`).join("");
+  return `<div class="sc">
+  <div class="sc-y" aria-hidden="true">${y}</div>
+  <div class="sc-p"><div class="sc-g" aria-hidden="true">${gitter}</div><div class="sc-c">${saeulen}</div><div class="sc-tip" hidden></div></div>
+  <div class="sc-x" aria-hidden="true">${x}</div>
+</div>`;
+}
+
+// Tabelle je Zeitraum (neueste zuerst) – dieselben Zahlen wie das Diagramm, ohne Zeigen oder Antippen lesbar
+export function summenTabelleHtml(r, zeitraum) {
+  const zeilen = r.achse.filter((z) => z.ladungen > 0).reverse();
+  if (!zeilen.length) return "";
+  const spalte = zeitraum === "tag" ? "Tag" : zeitraum === "monat" ? "Monat" : "Jahr";
+  const zelle = (kwh, e, offen) =>
+    kwh > 0.049 || e > 0.004
+      ? `<td>${esc(zahl(kwh, 1))}<small>${esc(offen && !(e > 0) ? "Preis?" : eur(e) + (offen ? NB + "+?" : ""))}</small></td>`
+      : `<td class="nix">–</td>`;
+  const kopf = `<tr><th>${spalte}</th>${r.teile.map((t) => `<th><i class="${t.cls}"></i>${t.kopf}</th>`).join("")}<th>Summe</th></tr>`;
+  const body = zeilen
+    .map((z) => `<tr><td>${esc(zeitraum === "monat" ? MONATE[Number(z.k.slice(5, 7)) - 1] : z.titel)}</td>${r.teile
+      .map((t) => zelle(z.kwh[t.k], z.eur[t.k], z.offen[t.k]))
+      .join("")}${zelle(z.summe_kwh, z.summe_eur, z.offen_n)}</tr>`)
+    .join("");
+  const g = r.gesamt;
+  const fuss = zeilen.length > 1 ? `<tr class="ges"><td>zusammen</td>${r.teile.map((t) => zelle(g.kwh[t.k], g.eur[t.k], g.offen[t.k])).join("")}${zelle(g.summe_kwh, g.summe_eur, g.offen_n)}</tr>` : "";
+  return `<table class="sum"><caption>kWh, darunter bezahlt</caption><thead>${kopf}</thead><tbody>${body}${fuss}</tbody></table>`;
+}
+
+export function summenHtml(m) {
+  const d = m.daten;
+  const aw = awPruefen(m.aw);
+  const filter = `<div class="aw-filter">${segHtml("sicht", SICHT_LISTE, aw.sicht, "Sicht")}${segHtml("zeitraum", ZEITRAEUME, aw.zeitraum, "Zeitraum")}</div>`;
+  if (!Array.isArray(d.ladungen_alle)) {
+    return filter + (m.laedt ? `<div class="leer">Lade alle Ladungen …</div>` : `<div class="leer">Für die Summen braucht die Karte eine neuere Fahrtenbuch-Version.</div>`);
+  }
+  const r = summen(d.ladungen_alle, aw.sicht, aw.zeitraum, m.monat, m.heute);
+  const bereich = bereichText(aw.zeitraum, m.monat);
+  let html = filter;
+  html += `<div class="aw-kopf"><h3>${esc(bereich)}</h3></div>`;
+  if (!r.gesamt.ladungen) {
+    const wann = aw.zeitraum === "tag" ? `im ${monatText(m.monat)}` : aw.zeitraum === "monat" ? `${String(m.monat).slice(0, 4)}` : "bisher";
+    return html + `<div class="leer">Keine Ladungen ${esc(wann)}.</div>`;
+  }
+  html += summenBlockHtml(r);
+  if (r.gesamt.offen_n) {
+    html += `<div class="hinweis warn">${icon("mdi:tag-outline")}<span>${r.gesamt.offen_n === 1 ? "Eine Ladung hat" : `${r.gesamt.offen_n} Ladungen haben`} noch keinen Preis – die kWh zählen mit, die € fehlen noch.</span></div>`;
+  }
+  const sonneCt = Number((d.einstellungen || {}).sonne_ct);
+  if (sonneCt > 0) {
+    html += `<p class="klein notiz">Sonnenstrom zählt hier als kostenlos (im Tab „Laden“ mit ${esc(zahl(sonneCt, 1))}${NB}ct je kWh als entgangene Einspeisung).</p>`;
+  }
+  if (r.achse.length > 1) {
+    html += `<div class="aw-kopf"><h3>${aw.mass === "eur" ? "Bezahlt" : "Geladen"} je ${aw.zeitraum === "tag" ? "Tag" : aw.zeitraum === "monat" ? "Monat" : "Jahr"}</h3>${segHtml("mass", MASSE, aw.mass, "Einheit im Diagramm")}</div>`;
+    html += `<div class="legende">${r.teile.map((t) => `<span><i class="${t.cls}"></i>${esc(t.name)}</span>`).join("")}</div>`;
+    html += saeulenHtml(r, aw.mass);
+  } else {
+    html += `<p class="klein notiz">Das Diagramm je Jahr erscheint, sobald es Ladungen aus mindestens zwei Jahren gibt.</p>`;
+  }
+  html += summenTabelleHtml(r, aw.zeitraum);
+  return html;
+}
+
+export function karteHtml(m) {
+  const d = m.daten;
+  const monate = d ? [...(d.monate || [])].sort() : [];
+  const i = monate.indexOf(m.monat);
+  const status = m.fehler
+    ? `<div class="status fehler">${icon("mdi:alert-circle-outline")}<span>${esc(m.fehler)}</span></div>`
+    : m.meldung
+      ? `<div class="status ok">${icon("mdi:check")}<span>${esc(m.meldung)}</span></div>`
+      : "";
+  const offen = m.offen ? `<div class="offen">${icon(offenIcon(m.offen))}<span>${esc(m.offen)}</span></div>` : "";
+  let inhalt;
+  if (!d) inhalt = m.fehler ? "" : `<div class="leer">Lade Fahrtenbuch …</div>`;
+  else if (m.tab === "laden") inhalt = ladenHtml(m);
+  else if (m.tab === "tanken") inhalt = tankenHtml(m);
+  else if (m.tab === "uebersicht") inhalt = uebersichtHtml(m);
+  else if (m.tab === "summen") inhalt = summenHtml(m);
+  else inhalt = fahrtenHtml(m);
+  return `<ha-card>
+<div class="kopf">
+  ${m.cfg.titel ? `<div class="titel">${esc(m.cfg.titel)}</div>` : ""}
+  <div class="monat">
+    <button class="icon" data-a="monat" data-v="-1" title="Vormonat"${i > 0 ? "" : " disabled"}>${icon("mdi:chevron-left")}</button>
+    <span class="mname">${esc(monatText(m.monat))}</span>
+    <button class="icon" data-a="monat" data-v="1" title="Nächster Monat"${i >= 0 && i < monate.length - 1 ? "" : " disabled"}>${icon("mdi:chevron-right")}</button>
+  </div>
+  <span class="spacer"></span>
+  ${m.laedt ? `<span class="lade" title="Lade …">${icon("mdi:loading")}</span>` : ""}
+  <button class="icon" data-a="einstellungen" title="Einstellungen"${d ? "" : " disabled"}>${icon("mdi:cog-outline")}</button>
+</div>
+${offen}${status}
+${d ? kachelnHtml(m) : ""}
+<div class="tabs" role="tablist">${TABS.map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" class="${m.tab === k ? "an" : ""}" aria-selected="${m.tab === k}">${n}</button>`).join("")}</div>
+<div class="inhalt${m.laedt && d && d.monat !== m.monat ? " alt" : ""}">${inhalt}</div>
+</ha-card>`;
+}
+
+// ---------- Dialoge ----------
+
+function dKopf(titel, d) {
+  return `<div class="kopf"><h2>${esc(titel)}</h2><button class="icon" data-a="zu" title="Schließen"${d.busy ? " disabled" : ""}>${icon("mdi:close")}</button></div>`;
+}
+
+function dFuss(links, rechts) {
+  return `<div class="fuss">${links}<span class="spacer"></span>${rechts}</div>`;
+}
+
+function knopf(a, text, cls, d, ic, v) {
+  return `<button class="btn${cls ? " " + cls : ""}" data-a="${a}"${v !== undefined ? ` data-v="${esc(v)}"` : ""}${d.busy ? " disabled" : ""}>${ic ? icon(ic) : ""}${esc(text)}</button>`;
+}
+
+function feld(label, inhalt) {
+  return `<div class="zeile"><label>${esc(label)}</label>${inhalt}</div>`;
+}
+
+function eingabe(f, wert, opt = {}) {
+  return `<input type="${opt.type || "text"}"${opt.mode ? ` inputmode="${opt.mode}"` : ""} data-f="${f}" value="${esc(wert)}"${opt.ph ? ` placeholder="${esc(opt.ph)}"` : ""} class="${opt.cls || "voll"}" autocomplete="off">`;
+}
+
+function schalter(f, an, text, klein) {
+  return `<label class="schalter"><input type="checkbox" data-f="${f}"${an ? " checked" : ""}><span>${esc(text)}</span>${klein ? `<small>${esc(klein)}</small>` : ""}</label>`;
+}
+
+function wert(label, haupt, neben) {
+  return `<div class="wert"><span class="wl">${esc(label)}</span><span class="ww">${haupt}${neben ? `<small>${neben}</small>` : ""}</span></div>`;
+}
+
+function fehlerZeile(d) {
+  return d.fehler ? `<div class="fehler">${esc(d.fehler)}</div>` : "";
+}
+
+// Ort ohne Zone und ohne gemerkten Namen → Name kann für alle Einträge im Umkreis gemerkt werden
+export function merkbar(key, lat) {
+  return (!key || key === "adresse") && istZahl(lat);
+}
+
+function ortFeld(label, k, auto, x, kannMerken) {
+  let h = feld(label, eingabe(k, x[k], { ph: auto }));
+  if (kannMerken) h += schalter(k + "Merken", x[k + "Merken"], "Name für diesen Ort merken", "gilt dann für alle Fahrten und Ladungen im Umkreis von 150 m");
+  return h;
+}
+
+function fahrerFeld(wertF, personen) {
+  const chips = personen.map((p) => `<button data-a="fahrer" data-v="${esc(p)}" class="${wertF === p ? "an" : ""}">${esc(p)}</button>`).join("");
+  return `<div class="zeile"><label>Fahrer</label><div class="chips voll">${chips}${eingabe("fahrer", wertF, { ph: "anderer Name", cls: "frei" })}</div></div>`;
+}
+
+function loeschenHtml(d, was, auto) {
+  return `${dKopf("Eintrag löschen?", d)}
+<div class="inhalt"><p>${esc(was)}</p>
+<p class="klein">${auto ? "Automatisch erkannte Einträge kommen nur zurück, wenn du in den Einstellungen „aus dem Verlauf nachtragen“ wählst." : "Das lässt sich nicht rückgängig machen."}</p>
+${d.busy ? `<div class="info">Lösche …</div>` : ""}${fehlerZeile(d)}</div>
+${dFuss("", knopf("zurueck", "Zurück", "", d) + knopf("del", "Ja, löschen", "rot-voll", d, "mdi:delete"))}`;
+}
+
+function quelleLadung(q) {
+  if (q === "Wallbox") return "gemessen von der Wallbox";
+  if (q === "geschätzt") return "geschätzt aus Akku-%";
+  if (q === "eingetragen") return "selbst eingetragen";
+  return "";
+}
+
+export function fahrtDialogHtml(d, m) {
+  const f = d.e;
+  const x = d.f;
+  if (d.schritt === "loeschen") return loeschenHtml(d, `Fahrt ${f.von} → ${f.nach}, ${datumKurz(tagVon(f.start))} ${hm(f.start)} (${km(f.km)})`, true);
+  const ca = f.ca ? "~" : "";
+  const min = minutenZwischen(f.start, f.ende);
+  const zeit = `${ca}${hm(f.start)} – ${ca}${hm(f.ende)}${tagVon(f.ende) && tagVon(f.ende) !== tagVon(f.start) ? " (+1 Tag)" : ""}${min !== null ? " · " + dauerText(min) : ""}`;
+  let h = dKopf(`Fahrt · ${datumLang(tagVon(f.start))}`, d);
+  h += `<div class="inhalt">`;
+  h += `<div class="info">${icon("mdi:clock-outline")}<span>${esc(zeit)}${f.ca ? "<br><small>Zeiten geschätzt – geparkt meldet sich das Auto oft nur etwa stündlich.</small>" : ""}</span></div>`;
+  h += ortFeld("Start", "von", f.von, x, merkbar(f.von_key, f.von_lat));
+  h += ortFeld("Ziel", "nach", f.nach, x, merkbar(f.nach_key, f.nach_lat));
+  h += fahrerFeld(x.fahrer, m.cfg.personen);
+  h += feld("Notiz", eingabe("notiz", x.notiz, { ph: "optional" }));
+  h += `<div class="abschnitt">Werte</div>`;
+  h += wert("Strecke", esc(km(f.km)), esc(`km-Stand ${zahl(f.km_start, 0)} → ${zahl(f.km_ende, 0)}`));
+  h += wert(
+    "Akku",
+    esc(`${f.akku_start_geschaetzt ? "≈" : ""}${pct1(f.akku_start)} → ${pct1(f.akku_ende)}`),
+    esc(f.laden_dazwischen ? "zwischendurch geladen" : istZahl(f.akku_verbraucht) ? `${zahl(f.akku_verbraucht, 1)}% verbraucht` : ""),
+  );
+  if (!f.laden_dazwischen) {
+    h += wert("Energie", esc(istZahl(f.kwh) ? `${zahl(f.kwh, 1)}${NB}kWh` : "–"), esc(f.kwh_quelle === "aus Akku-%" ? "geschätzt aus Akku-%" : f.kwh_quelle || ""));
+    h += wert("Verbrauch", esc(istZahl(f.kwh_100) ? `${zahl(f.kwh_100, 1)}${NB}${KWH100}` : "–"), "");
+    h += wert("Kosten", esc(eur(f.eur)), esc(istZahl(f.eur_je_pct) ? `Strom im Akku ${zahl(Number(f.eur_je_pct) * 100, 1)}${NB}ct je %` : ""));
+  }
+  if (f.akku_start_geschaetzt) h += `<div class="info klein">${icon("mdi:information-outline")}<span>Akku beim Start geschätzt: Nach dem Laden hat sich das Auto erst unterwegs wieder gemeldet.</span></div>`;
+  if (f.laden_dazwischen) h += `<div class="info klein">${icon("mdi:information-outline")}<span>Am Ende war der Akku voller als am Start – vermutlich wurde zwischendurch geladen. Für diese Fahrt gibt es deshalb keinen Verbrauch.</span></div>`;
+  h += fehlerZeile(d);
+  h += `</div>`;
+  h += dFuss(knopf("loeschen", "Löschen", "rot", d, "mdi:delete"), knopf("zu", "Abbrechen", "", d) + knopf("speichern", d.busy ? "Speichere …" : "Speichern", "haupt", d));
+  return h;
+}
+
+export function ladungDialogHtml(d, m) {
+  const l = d.e;
+  const x = d.f;
+  if (d.schritt === "loeschen") return loeschenHtml(d, `Ladung ${l.ort}, ${datumKurz(tagVon(l.start))} ${hm(l.start)}`, true);
+  const min = minutenZwischen(l.start, l.ende);
+  const zeit = `${hm(l.start)} – ${hm(l.ende)}${tagVon(l.ende) && tagVon(l.ende) !== tagVon(l.start) ? " (+1 Tag)" : ""}${min !== null ? " · " + dauerText(min) : ""}${l.dc ? " · DC-Schnelllader" : ""}`;
+  const wb = l.angesteckt ? `<br><small>an der Wallbox ${esc(hm(l.angesteckt))}–${esc(hm(l.abgesteckt))}${tagVon(l.abgesteckt) && tagVon(l.abgesteckt) !== tagVon(l.angesteckt) ? " (+1 Tag)" : ""}</small>` : "";
+  let h = dKopf(`Laden · ${datumLang(tagVon(l.start))}`, d);
+  h += `<div class="inhalt">`;
+  h += `<div class="info">${icon("mdi:clock-outline")}<span>${esc(zeit)}${wb}</span></div>`;
+  h += ortFeld("Ort", "ort", l.ort, x, merkbar(l.ort_key, l.lat));
+  h += `<div class="abschnitt">Werte</div>`;
+  h += wert("Akku", esc(`${pct1(l.akku_vor)} → ${l.akku_nach_geschaetzt ? "≈" : ""}${pct1(l.akku_nach)}`), esc(istZahl(l.akku_plus) ? `+${zahl(l.akku_plus, 1)}%${l.akku_nach_geschaetzt ? " (Endstand geschätzt)" : ""}` : ""));
+  h += wert("km-Stand", esc(km(l.km_stand)), "");
+  h += wert("Energie", esc(istZahl(l.kwh) ? `${l.kwh_quelle === "geschätzt" ? "≈" : ""}${zahl(l.kwh, 2)}${NB}kWh` : "–"), esc(quelleLadung(l.kwh_quelle)));
+  if (l.art === "zuhause") {
+    h += wert("Sonne", esc(istZahl(l.sonne_pct) ? pct(l.sonne_pct) : "unbekannt"), esc(istZahl(l.sonne_kwh) && Number(l.sonne_kwh) > 0 ? `${zahl(l.sonne_kwh, 1)} kWh vom eigenen Dach` : ""));
+  }
+  h += wert(
+    "Kosten",
+    istZahl(l.eur) ? esc(Number(l.eur) === 0 ? "kostenlos" : eur(l.eur)) : `<span class="warnt">${icon("mdi:tag-outline")}Preis fehlt</span>`,
+    esc(istZahl(l.preis_kwh) ? `${zahl(l.preis_kwh, 3)}${NB}€/kWh${l.preis_quelle ? " · " + l.preis_quelle : ""}` : ""),
+  );
+  if (istZahl(l.km_seit)) {
+    h += wert(
+      "Seit letzter Ladung",
+      esc(`${km(l.km_seit)}${istZahl(l.verbrauch_seit) ? " · " + zahl(l.verbrauch_seit, 1) + NB + KWH100 : ""}`),
+      esc(istZahl(l.akku_seit) ? `${zahl(l.akku_seit, 1)}% Akku${istZahl(l.kwh_seit) ? " ≈ " + zahl(l.kwh_seit, 1) + " kWh ab Steckdose" : ""}` : ""),
+    );
+  }
+  h += `<div class="abschnitt">Selbst eintragen</div>`;
+  h += feld("Geladen", `${eingabe("kwh", x.kwh, { mode: "decimal", ph: istZahl(l.kwh) ? feldWert(l.kwh) : "", cls: "schmal" })}<span>kWh</span><small class="neben">laut Ladesäule oder Rechnung – leer = automatisch</small>`);
+  h += feld("Preis", `${eingabe("preis", x.preis, { mode: "decimal", ph: istZahl(l.preis_kwh) ? feldWert(l.preis_kwh) : "z. B. 0,59", cls: "schmal" })}<span>€/kWh</span>`);
+  h += feld("oder Betrag", `${eingabe("betrag", x.betrag, { mode: "decimal", ph: "", cls: "schmal" })}<span>€ gesamt</span>`);
+  h += schalter("preisMerken", x.preisMerken, "Preis für diesen Ort merken", "gilt dann für alle Ladungen dort – auch für frühere");
+  h += feld("Notiz", eingabe("notiz", x.notiz, { ph: "optional" }));
+  h += fehlerZeile(d);
+  h += `</div>`;
+  h += dFuss(knopf("loeschen", "Löschen", "rot", d, "mdi:delete"), knopf("zu", "Abbrechen", "", d) + knopf("speichern", d.busy ? "Speichere …" : "Speichern", "haupt", d));
+  return h;
+}
+
+export function tankenDialogHtml(d, m) {
+  const x = d.f;
+  const neu = !d.e;
+  if (d.schritt === "loeschen") return loeschenHtml(d, `Tankung vom ${datumLang(d.e.datum)}: ${zahl(d.e.liter, 2)} l bei ${km(d.e.km_stand)}`, false);
+  const preisInfo = istZahl(m.daten && m.daten.einstellungen && m.daten.einstellungen.benzinpreis) ? `aktueller Benzinpreis: ${zahl(m.daten.einstellungen.benzinpreis, 3)}${NB}€/l` : "";
+  let h = dKopf(neu ? `Tanken (${NAMEN.v})` : "Tankung bearbeiten", d);
+  h += `<div class="inhalt">`;
+  h += feld("Datum", eingabe("datum", x.datum, { type: "date", cls: "mittel" }));
+  h += feld("km-Stand", `${eingabe("km", x.km, { mode: "numeric", ph: "z. B. 123456", cls: "mittel" })}<span>km</span>`);
+  h += feld("Liter", `${eingabe("liter", x.liter, { mode: "decimal", ph: "z. B. 42,5", cls: "mittel" })}<span>l</span>`);
+  h += feld("Preis", `${eingabe("preis", x.preis, { mode: "decimal", ph: "z. B. 1,799", cls: "mittel" })}<span>€/l</span>${preisInfo && neu ? `<small class="neben">${esc(preisInfo)}</small>` : ""}`);
+  h += feld("Betrag", `${eingabe("betrag", x.betrag, { mode: "decimal", ph: "wird berechnet", cls: "mittel" })}<span>€</span>`);
+  h += `<div class="rechnung" data-hinweis>${esc(tankHinweis(x))}</div>`;
+  h += schalter("voll", x.voll, "Vollgetankt", "Der Verbrauch wird zwischen zwei Volltankungen berechnet; Teilbetankungen zählen dabei mit.");
+  h += feld("Notiz", eingabe("notiz", x.notiz, { ph: "optional, z. B. Tankstelle" }));
+  if (d.frage) h += `<div class="frage">${icon("mdi:alert")}<span>${esc(d.frage)}</span></div>`;
+  h += fehlerZeile(d);
+  h += `</div>`;
+  const links = neu ? "" : knopf("loeschen", "Löschen", "rot", d, "mdi:delete");
+  const rechts = d.frage
+    ? knopf("korrigieren", "Korrigieren", "", d) + knopf("trotzdem", "Ja, stimmt – speichern", "haupt", d)
+    : knopf("zu", "Abbrechen", "", d) + knopf("speichern", d.busy ? "Speichere …" : "Speichern", "haupt", d);
+  return h + dFuss(links, rechts);
+}
+
+export function einstellungenHtml(d, m) {
+  const x = d.f;
+  const daten = m.daten;
+  const e = daten.einstellungen || {};
+  const k = daten.kalibrierung || {};
+  let h = dKopf("Einstellungen", d);
+  h += `<div class="inhalt">`;
+  h += feld("Sonnenstrom", `${eingabe("sonne", x.sonne, { mode: "decimal", cls: "schmal" })}<span>ct/kWh</span><small class="neben">So viel ist eine kWh vom eigenen Dach wert – Standard 8 ct (entgangene Einspeisevergütung), 0 = gratis.</small>`);
+  h += schalter("osm", x.osm, "Adressen über OpenStreetMap nachschlagen", "Orte ohne Zone und ohne eigenen Namen zeigen dann die Adresse. Dafür gehen deren Koordinaten an openstreetmap.org.");
+  if ((daten.ortpreise || []).length) {
+    h += `<div class="abschnitt">Ladepreise je Ort</div>`;
+    for (const p of daten.ortpreise) {
+      h += `<div class="zeile"><label>${esc(p.name)}</label><input type="text" inputmode="decimal" data-op="${esc(p.key)}" value="${esc(x.ortpreise[p.key] ?? "")}" placeholder="unbekannt" class="schmal" autocomplete="off"><span>€/kWh</span></div>`;
+    }
+    h += `<div class="klein erkl">Leer = Preis unbekannt. Neue Orte bekommen ihren Preis über eine Ladung („Preis für diesen Ort merken“).</div>`;
+  }
+  if ((daten.orte || []).length) {
+    h += `<div class="abschnitt">Benannte Orte</div>`;
+    for (const o of daten.orte) {
+      const frage = d.ortLoeschen === o.id;
+      h += `<div class="zeile ort"><span class="voll">${esc(o.name)}</span>${frage ? knopf("ort-loeschen-ja", "Wirklich löschen", "rot-voll", d, "mdi:delete", o.id) : knopf("ort-loeschen", "Löschen", "rot", d, "mdi:delete", o.id)}</div>`;
+    }
+  }
+  h += `<div class="abschnitt">Werte aus Home Assistant</div>`;
+  h += wert("Strompreis", esc(`${zahl(e.strompreis_ct, 1)}${NB}ct/kWh`), esc(e.strompreis_quelle || ""));
+  h += wert("Benzinpreis", esc(`${zahl(e.benzinpreis, 3)}${NB}€/l`), esc(e.benzinpreis_quelle || ""));
+  if (istZahl(m.annahme)) h += wert(`Verbrauch ${NAMEN.v} (Annahme)`, esc(`${zahl(m.annahme, 1)}${NB}l/100${NB}km`), esc((e.annahme_quelle ? e.annahme_quelle + " – " : "") + "gilt, bis zwei Volltankungen eingetragen sind"));
+  h += wert("Akku", esc(`${zahl(k.akku, 3)} kWh je %`), esc(`aus ${k.akku_n || 0} Fahrten mit Verbrauchszähler`));
+  h += wert("Wallbox", esc(`${zahl(k.wb, 3)} kWh je %`), esc(`aus ${k.wb_n || 0} Ladungen zuhause`));
+  h += `<div class="abschnitt">Pflege</div>`;
+  h += `<div class="zeile">${knopf("nachtragen", d.nachtragen ? "Trage nach …" : "Aus dem Verlauf nachtragen", "", d, "mdi:history")}<small class="neben2">sucht in den letzten 10 Tagen nach fehlenden Fahrten und Ladungen</small></div>`;
+  if (d.info) h += `<div class="info">${icon("mdi:check")}<span>${esc(d.info)}</span></div>`;
+  h += fehlerZeile(d);
+  h += `</div>`;
+  return h + dFuss("", knopf("zu", "Abbrechen", "", d) + knopf("speichern", d.busy ? "Speichere …" : "Speichern", "haupt", d));
+}
+
+export function dialogHtml(d, m) {
+  if (d.art === "fahrt") return fahrtDialogHtml(d, m);
+  if (d.art === "ladung") return ladungDialogHtml(d, m);
+  if (d.art === "tanken") return tankenDialogHtml(d, m);
+  return einstellungenHtml(d, m);
+}
+
+const KARTEN_CSS = `
+:host { display: block; --fb-s1: #eda100; --fb-s2: #2a78d6; --fb-s3: #eb6834; --fb-s4: #1baf7a;
+  --fb-k1: #84b9f3; --fb-k2: #257de0; --fb-k3: #0f4a96; --fb-gitter: #e7e7e7; --fb-achse: #c2c2c2; }
+:host(.dunkel) { --fb-s1: #c98500; --fb-s2: #3987e5; --fb-s3: #d95926; --fb-s4: #199e70;
+  --fb-k1: #1757ac; --fb-k2: #338ced; --fb-k3: #9dc8f7; --fb-gitter: #303030; --fb-achse: #474747; }
+ha-card { padding: 10px 12px 10px; }
+.kopf { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+.titel { font-size: 1.1em; font-weight: 500; width: 100%; margin: 2px 0 4px; }
+.monat { display: flex; align-items: center; }
+.mname { font-weight: 500; min-width: 8.6em; text-align: center; }
+.spacer { flex: 1; }
+.icon { border: 0; background: none; color: var(--secondary-text-color); padding: 8px; border-radius: 50%; cursor: pointer; display: inline-flex; }
+.icon[disabled] { opacity: .3; cursor: default; }
+.lade { display: inline-flex; color: var(--secondary-text-color); padding: 8px; }
+.lade ha-icon { animation: dreh 1s linear infinite; }
+@keyframes dreh { to { transform: rotate(360deg); } }
+.offen, .status { display: flex; align-items: center; gap: 6px; font-size: .88em; margin: 2px 2px 0; line-height: 1.35; }
+.offen { color: var(--primary-color); }
+.offen ha-icon, .status ha-icon { --mdc-icon-size: 18px; flex: none; }
+.status.ok { color: var(--success-color, #43a047); }
+.status.fehler { color: var(--error-color, #db4437); }
+.kacheln { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 8px; }
+.kachel { text-align: left; border: 0; border-radius: 12px; padding: 10px 12px; background: var(--secondary-background-color, rgba(127,127,127,.08)); color: var(--primary-text-color); font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.kl { display: flex; align-items: center; gap: 6px; font-size: .88em; color: var(--secondary-text-color); margin-bottom: 3px; }
+.kl ha-icon { --mdc-icon-size: 18px; }
+.kw { display: flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.kw b { font-size: 1.3em; font-weight: 600; }
+.kw span { font-size: .78em; color: var(--secondary-text-color); }
+.ks { font-size: .76em; color: var(--secondary-text-color); margin-top: 3px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabs { display: flex; border: 1px solid var(--divider-color); border-radius: 18px; overflow: hidden; margin: 2px 0 4px; }
+.tabs button { flex: 1; border: 0; background: none; color: var(--primary-text-color); padding: 8px 2px; font: inherit; font-size: .92em; cursor: pointer; min-width: 0; }
+.tabs button.an { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+.inhalt.alt { opacity: .45; }
+.summe { font-size: .84em; color: var(--secondary-text-color); margin: 10px 2px 0; line-height: 1.4; }
+.tag-kopf { display: flex; justify-content: space-between; gap: 8px; margin: 14px 2px 4px; font-weight: 500; font-size: .86em; color: var(--secondary-text-color); }
+.tag-kopf span:last-child { font-weight: 400; white-space: nowrap; }
+.z { display: flex; align-items: flex-start; gap: 10px; padding: 9px 10px; border-radius: 10px; background: var(--secondary-background-color, rgba(127,127,127,.08)); margin: 4px 0; cursor: pointer; }
+.z:focus-visible { outline: 2px solid var(--primary-color); outline-offset: 1px; }
+.zt { display: flex; flex-direction: column; min-width: 3.3em; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.zt b { font-weight: 600; }
+.zt span { font-size: .82em; color: var(--secondary-text-color); }
+.zt sup { font-size: .75em; margin-left: 1px; }
+.zm { flex: 1; min-width: 0; }
+.z1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.weg { font-weight: 500; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; overflow-wrap: anywhere; }
+.z2, .z3 { display: flex; align-items: center; gap: 6px; font-size: .83em; color: var(--secondary-text-color); margin-top: 2px; flex-wrap: wrap; line-height: 1.35; }
+.z2 ha-icon { --mdc-icon-size: 15px; }
+.zr { font-weight: 600; white-space: nowrap; text-align: right; padding-top: 1px; }
+.chip { font-size: .92em; padding: 0 8px; border-radius: 10px; background: rgba(127,127,127,.18); color: var(--primary-text-color); white-space: nowrap; }
+.badge { display: inline-flex; align-items: center; gap: 2px; font-size: .74em; padding: 1px 7px; border-radius: 9px; background: rgba(127,127,127,.18); color: var(--primary-text-color); white-space: nowrap; font-weight: 500; flex: none; }
+.badge ha-icon { --mdc-icon-size: 13px; }
+.badge.warn { background: rgba(250,178,25,.3); }
+.gratis { font-weight: 500; font-size: .88em; color: var(--secondary-text-color); }
+.hinweis { display: flex; align-items: center; gap: 8px; font-size: .85em; border-radius: 8px; padding: 7px 10px; margin: 8px 0 4px; background: rgba(127,127,127,.09); color: var(--primary-text-color); }
+.hinweis ha-icon { --mdc-icon-size: 18px; flex: none; }
+.hinweis.warn { background: rgba(250,178,25,.16); }
+.mix { margin: 10px 2px 2px; }
+.balken { display: flex; gap: 2px; height: 8px; }
+.balken span { flex-basis: 0; min-width: 3px; border-radius: 4px; }
+.s1 { background: var(--fb-s1); }
+.s2 { background: var(--fb-s2); }
+.s3 { background: var(--fb-s3); }
+.s4 { background: var(--fb-s4); }
+.legende { display: flex; flex-wrap: wrap; gap: 3px 12px; font-size: .8em; color: var(--secondary-text-color); margin-top: 6px; }
+.legende i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+.leiste { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0 2px; }
+.liste-info { margin: 10px 2px 2px; }
+.knopf { display: inline-flex; align-items: center; gap: 2px; border: 0; border-radius: 18px; padding: 7px 16px 7px 10px; background: var(--primary-color); color: var(--text-primary-color, #fff); font: inherit; cursor: pointer; }
+.knopf ha-icon { --mdc-icon-size: 18px; }
+.klein { font-size: .84em; color: var(--secondary-text-color); }
+.leer { color: var(--secondary-text-color); padding: 20px 8px; text-align: center; line-height: 1.6; }
+.block { margin: 14px 0 6px; }
+.block h3 { margin: 0 0 6px; font-size: .95em; font-weight: 500; }
+table.vgl { width: 100%; border-collapse: collapse; font-size: .9em; }
+table.vgl th { text-align: right; font-weight: 500; color: var(--secondary-text-color); font-size: .88em; padding: 2px 4px 4px; }
+table.vgl th:first-child { text-align: left; }
+table.vgl td { padding: 6px 4px; border-top: 1px solid var(--divider-color); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.vgl td:first-child { text-align: left; color: var(--secondary-text-color); white-space: normal; }
+.fazit { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 0; font-size: .9em; line-height: 1.45; background: rgba(127,127,127,.08); border-radius: 8px; padding: 8px 10px; }
+.fazit ha-icon { --mdc-icon-size: 18px; flex: none; color: var(--secondary-text-color); }
+.notiz { margin: 6px 2px 0; line-height: 1.4; }
+.mz { display: flex; flex-direction: column; gap: 1px; padding: 6px 2px; border-top: 1px solid var(--divider-color); font-size: .86em; color: var(--secondary-text-color); }
+.mz .mn { color: var(--primary-text-color); font-weight: 500; }
+.o1 { background: var(--fb-s3); }
+.o2 { background: var(--fb-s2); }
+.o3 { background: var(--fb-s4); }
+.k1 { background: var(--fb-k1); }
+.k2 { background: var(--fb-k2); }
+.k3 { background: var(--fb-k3); }
+.aw-filter { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 2px; }
+.seg { display: inline-flex; border: 1px solid var(--divider-color); border-radius: 16px; overflow: hidden; flex: none; }
+.seg button { border: 0; background: none; color: var(--primary-text-color); padding: 5px 12px; font: inherit; font-size: .86em; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--divider-color); }
+.seg button.an { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+.aw-kopf { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin: 16px 0 2px; }
+.aw-kopf h3 { margin: 0; font-size: .95em; font-weight: 500; }
+.st { margin: 8px 0 2px; }
+.st-z { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 1px; padding: 6px 2px; border-top: 1px solid var(--divider-color); align-items: baseline; }
+.st-z i { width: 10px; height: 10px; border-radius: 3px; align-self: center; }
+.st-n { font-weight: 500; min-width: 0; }
+.st-w { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st-p { display: inline-block; min-width: 3.2em; color: var(--secondary-text-color); font-size: .9em; }
+.st-z small { grid-column: 2; color: var(--secondary-text-color); font-size: .8em; line-height: 1.35; }
+.st-z small.r { grid-column: 3; text-align: right; white-space: nowrap; }
+.st-z.ges .st-n { font-weight: 600; }
+.sc { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: 150px auto; column-gap: 6px; margin: 10px 0 6px; }
+.sc-y { position: relative; min-width: 2em; font-size: .72em; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+.sc-y span { position: absolute; right: 0; transform: translateY(50%); line-height: 1; white-space: nowrap; }
+.sc-p { position: relative; }
+.sc-g i { position: absolute; left: 0; right: 0; height: 1px; background: var(--fb-gitter); }
+.sc-g i:first-child { background: var(--fb-achse); }
+.sc-c { position: absolute; inset: 0; display: flex; }
+.sp { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; justify-content: center; outline: none; cursor: pointer; }
+.sp[aria-hidden] { cursor: default; }
+.sp:focus-visible { box-shadow: inset 0 0 0 2px var(--primary-color); border-radius: 4px; }
+.sb { width: min(24px, 64%); display: flex; flex-direction: column-reverse; gap: 2px; }
+.sb span { flex-basis: 0; min-height: 2px; }
+.sb span:last-child { border-radius: 4px 4px 0 0; }
+.sp.hv .sb { filter: brightness(1.12); }
+.sc-x { grid-column: 2; display: flex; margin-top: 4px; font-size: .72em; color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+.sc-x span { flex: 1 1 0; min-width: 0; text-align: center; white-space: nowrap; overflow: visible; }
+.sc-tip { position: absolute; z-index: 3; pointer-events: none; background: var(--card-background-color, var(--ha-card-background, #fff)); color: var(--primary-text-color); border: 1px solid var(--divider-color); border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.2); padding: 6px 9px; font-size: .8em; white-space: nowrap; }
+.sc-tip[hidden] { display: none; }
+.sc-tip .tk { color: var(--secondary-text-color); margin-bottom: 3px; }
+.sc-tip .tz { display: flex; align-items: center; gap: 6px; line-height: 1.55; }
+.sc-tip .tz i { width: 12px; height: 3px; border-radius: 2px; flex: none; }
+.sc-tip .tz b { font-weight: 600; min-width: 4.8em; text-align: right; font-variant-numeric: tabular-nums; }
+.sc-tip .tz span { color: var(--secondary-text-color); }
+.sc-tip .ts { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--divider-color); color: var(--secondary-text-color); }
+table.sum { width: 100%; border-collapse: collapse; font-size: .84em; margin: 12px 0 4px; }
+table.sum caption { caption-side: top; text-align: left; color: var(--secondary-text-color); font-size: .9em; padding: 0 2px 4px; }
+table.sum th { font-weight: 500; color: var(--secondary-text-color); font-size: .9em; text-align: right; padding: 2px 3px 4px; vertical-align: bottom; }
+table.sum th:first-child, table.sum td:first-child { text-align: left; }
+table.sum th i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 3px; }
+table.sum td { padding: 5px 3px; border-top: 1px solid var(--divider-color); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; vertical-align: top; }
+table.sum td:first-child { white-space: normal; }
+table.sum td small { display: block; color: var(--secondary-text-color); font-size: .86em; margin-top: 1px; }
+table.sum tr.ges td { font-weight: 600; }
+table.sum td.nix { color: var(--secondary-text-color); }
+ha-icon { --mdc-icon-size: 20px; }
+`;
+
+const DIALOG_CSS = `
+.hg { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 10000; display: flex; align-items: flex-end; justify-content: center; }
+@media (min-width: 600px) { .hg { align-items: center; } }
+.box { background: var(--card-background-color, var(--ha-card-background, #fff)); color: var(--primary-text-color, #212121); width: 100%; max-width: 560px; max-height: 92vh; overflow: auto; border-radius: 16px 16px 0 0; box-shadow: 0 8px 30px rgba(0,0,0,.35); font-family: var(--ha-font-family-body, Roboto, Noto, sans-serif); font-size: 15px; -webkit-overflow-scrolling: touch; }
+@media (min-width: 600px) { .box { border-radius: 16px; } }
+.kopf { position: sticky; top: 0; background: var(--card-background-color, var(--ha-card-background, #fff)); display: flex; align-items: center; padding: 14px 12px 6px 16px; gap: 8px; z-index: 2; }
+.kopf h2 { margin: 0; font-size: 1.12em; font-weight: 500; flex: 1; }
+.inhalt { padding: 0 16px 10px; }
+.zeile { display: flex; align-items: center; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
+.zeile > label { min-width: 6.4em; color: var(--secondary-text-color); font-size: .9em; }
+.zeile.ort { margin: 6px 0; }
+input { font: inherit; font-size: 16px; color: var(--primary-text-color); background: var(--input-fill-color, rgba(127,127,127,.1)); border: 1px solid var(--divider-color, rgba(127,127,127,.3)); border-radius: 8px; padding: 7px 9px; min-width: 0; }
+input[type=checkbox] { width: 20px; height: 20px; padding: 0; accent-color: var(--primary-color); flex: none; }
+input::placeholder { color: var(--secondary-text-color); opacity: .75; }
+.voll { flex: 1; }
+.schmal { width: 5.5em; }
+.mittel { width: 9em; }
+.neben { color: var(--secondary-text-color); font-size: .8em; flex-basis: 100%; margin: -4px 0 0 calc(6.4em + 8px); line-height: 1.35; }
+.neben2 { color: var(--secondary-text-color); font-size: .8em; flex-basis: 100%; line-height: 1.35; }
+.schalter { display: flex; align-items: center; gap: 10px; margin: 12px 0; cursor: pointer; flex-wrap: wrap; }
+.schalter small { color: var(--secondary-text-color); font-size: .8em; flex-basis: 100%; margin-left: 30px; margin-top: -6px; line-height: 1.35; }
+.chips { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.frei { flex: 1; min-width: 7em; }
+.chips button { padding: 6px 12px; border-radius: 16px; border: 1px solid var(--divider-color, rgba(127,127,127,.3)); background: none; color: var(--primary-text-color); font: inherit; cursor: pointer; }
+.chips button.an { background: var(--primary-color); color: var(--text-primary-color, #fff); border-color: var(--primary-color); }
+.abschnitt { margin: 16px 0 2px; font-weight: 500; font-size: .9em; color: var(--primary-color); border-top: 1px solid var(--divider-color, rgba(127,127,127,.3)); padding-top: 12px; }
+.wert { display: flex; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--divider-color, rgba(127,127,127,.18)); }
+.wl { width: 7.6em; flex: none; color: var(--secondary-text-color); font-size: .9em; padding-top: 1px; }
+.ww { flex: 1; min-width: 0; }
+.ww small { display: block; color: var(--secondary-text-color); font-size: .82em; margin-top: 1px; }
+.warnt { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
+.warnt ha-icon { --mdc-icon-size: 18px; color: #fab219; }
+.info { display: flex; align-items: center; gap: 8px; font-size: .9em; color: var(--primary-text-color); background: rgba(127,127,127,.09); border-radius: 8px; padding: 8px 10px; margin: 8px 0; line-height: 1.4; }
+.info small { color: var(--secondary-text-color); }
+.info.klein { font-size: .84em; color: var(--secondary-text-color); }
+.info ha-icon { --mdc-icon-size: 18px; flex: none; color: var(--secondary-text-color); }
+.rechnung { min-height: 1.2em; margin: -4px 0 0 calc(6.4em + 8px); color: var(--secondary-text-color); font-size: .9em; }
+.frage { display: flex; gap: 8px; align-items: flex-start; background: rgba(250,178,25,.18); border-radius: 8px; padding: 10px; margin: 10px 0; font-size: .92em; line-height: 1.4; }
+.frage ha-icon { --mdc-icon-size: 20px; color: #fab219; flex: none; }
+.klein { font-size: .85em; color: var(--secondary-text-color); }
+.erkl { margin: 2px 0 6px; line-height: 1.4; }
+.fehler { color: var(--error-color, #db4437); font-size: .9em; margin: 10px 0; }
+.fuss { position: sticky; bottom: 0; background: var(--card-background-color, var(--ha-card-background, #fff)); display: flex; gap: 8px; padding: 10px 16px 14px; border-top: 1px solid var(--divider-color, rgba(127,127,127,.3)); align-items: center; flex-wrap: wrap; }
+.spacer { flex: 1; }
+.btn { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 18px; padding: 8px 16px; font: inherit; cursor: pointer; background: rgba(127,127,127,.15); color: var(--primary-text-color); }
+.btn ha-icon { --mdc-icon-size: 18px; }
+.btn.haupt { background: var(--primary-color); color: var(--text-primary-color, #fff); }
+.btn.rot { color: var(--error-color, #db4437); background: none; padding-left: 8px; padding-right: 8px; }
+.btn.rot-voll { background: var(--error-color, #db4437); color: #fff; }
+.btn[disabled], .icon[disabled] { opacity: .5; cursor: default; }
+.icon { border: 0; background: none; color: var(--secondary-text-color); padding: 6px; border-radius: 50%; cursor: pointer; display: inline-flex; }
+p { margin: 8px 0; line-height: 1.45; }
+`;
+
+// ---------- Karte ----------
+
+function fehlerText(err) {
+  return (err && (err.message || (err.body && err.body.message) || err.code)) || String(err);
+}
+
+if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" && !customElements.get("fahrtenbuch-karte")) {
+  class FahrtenbuchKarte extends HTMLElement {
+    constructor() {
+      super();
+      this.attachShadow({ mode: "open" });
+      this._daten = null;
+      this._monat = "";
+      this._ladeNr = 0;
+      this._laedt = false;
+      this._fehler = "";
+      this._meldung = "";
+      this._dlg = null;
+      this._dlgHost = null;
+      this.shadowRoot.addEventListener("click", (e) => this._klick(e));
+      this.shadowRoot.addEventListener("keydown", (e) => {
+        const t = e.target;
+        if ((e.key === "Enter" || e.key === " ") && t && t.dataset && t.dataset.a && t.getAttribute("role") === "button") {
+          e.preventDefault();
+          this._klick(e);
+        }
+      });
+      // Summen-Diagramm: Werte zur Säule beim Zeigen mit der Maus und beim Tastatur-Fokus (Antippen: siehe _klick)
+      this.shadowRoot.addEventListener("pointerover", (e) => {
+        if (e.pointerType !== "mouse") return;
+        const sp = e.composedPath().find((x) => x && x.classList && x.classList.contains("sp"));
+        if (sp) this._tipZeigen(sp, false);
+      });
+      this.shadowRoot.addEventListener("pointerout", (e) => {
+        if (e.pointerType !== "mouse" || this._tipFest) return;
+        const zu = e.relatedTarget;
+        if (!(zu && zu.closest && zu.closest(".sp"))) this._tipWeg();
+      });
+      this.shadowRoot.addEventListener("focusin", (e) => {
+        const t = e.target;
+        if (t && t.classList && t.classList.contains("sp")) this._tipZeigen(t, false);
+      });
+      this.shadowRoot.addEventListener("focusout", (e) => {
+        const t = e.target;
+        if (t && t.classList && t.classList.contains("sp") && !this._tipFest) this._tipWeg();
+      });
+    }
+
+    static getStubConfig() {
+      return {};
+    }
+
+    setConfig(config) {
+      const cfg = { ...STANDARD, ...(config || {}) };
+      if (!Array.isArray(cfg.personen)) cfg.personen = STANDARD.personen;
+      this._cfg = cfg;
+      if (!this._tab) {
+        let t = "";
+        try { t = localStorage.getItem("fbk_tab") || ""; } catch (e) { /* egal */ }
+        const gueltig = (x) => TABS.some(([k]) => k === x);
+        this._tab = gueltig(t) ? t : gueltig(cfg.tab) ? cfg.tab : "fahrten";
+      }
+      if (!this._aw) {
+        let aw = null;
+        try { aw = JSON.parse(localStorage.getItem("fbk_aw") || "null"); } catch (e) { /* egal */ }
+        this._aw = awPruefen(aw);
+      }
+      if (this._hass) this._render();
+    }
+
+    set hass(hass) {
+      this._hass = hass;
+      if (!this._cfg) return;
+      const st = hass.states[this._cfg.sensor];
+      const attr = (st && st.attributes) || {};
+      const ver = attr.version;
+      const offen = attr.offen || "";
+      const an = this._cfg.astra_annahme ? hass.states[this._cfg.astra_annahme] : null;
+      const annahme = istZahl(attr.annahme_l100) ? Number(attr.annahme_l100) : an ? parseFloat(an.state) : NaN;
+      if (attr.namen) namenSetzen(attr.namen);
+      if (!this._gestartet) {
+        this._gestartet = true;
+        this._ver = ver;
+        this._offen = offen;
+        this._annahme = annahme;
+        this._render();
+        this._laden();
+        return;
+      }
+      let neu = false;
+      if (ver !== undefined && ver !== this._ver) {
+        this._ver = ver;
+        clearTimeout(this._verTimer);
+        this._verTimer = setTimeout(() => this._laden(), 1000);
+      }
+      if (offen !== this._offen) {
+        this._offen = offen;
+        neu = true;
+      }
+      if (!Object.is(annahme, this._annahme)) {
+        this._annahme = annahme;
+        neu = true;
+      }
+      if (neu) this._render();
+    }
+
+    getCardSize() {
+      return 10;
+    }
+
+    getGridOptions() {
+      return { columns: 12, min_columns: 6 };
+    }
+
+    connectedCallback() {
+      this._sichtbar = () => {
+        if (document.visibilityState === "visible" && this._hass && this._daten) this._laden();
+      };
+      document.addEventListener("visibilitychange", this._sichtbar);
+      if (this._hass && this._daten) this._laden();
+    }
+
+    disconnectedCallback() {
+      clearTimeout(this._verTimer);
+      clearTimeout(this._meldungTimer);
+      if (this._sichtbar) document.removeEventListener("visibilitychange", this._sichtbar);
+      this._dialogZu();
+    }
+
+    // ---- Daten ----
+
+    async _dienst(name, daten) {
+      const integration = !!(this._hass.services && this._hass.services.fahrtenbuch);
+      const domain = integration ? "fahrtenbuch" : "pyscript";
+      const service = integration ? name.replace(/^fahrtenbuch_/, "") : name;
+      const res = await this._hass.callWS({ type: "call_service", domain, service, service_data: daten || {}, return_response: true });
+      return (res && res.response) || {};
+    }
+
+    async _laden() {
+      if (!this._hass) return;
+      const nr = ++this._ladeNr;
+      this._laedt = true;
+      this._render();
+      try {
+        const alle = this._tab === "summen";
+        let antwort;
+        try {
+          antwort = await this._dienst("fahrtenbuch_liste", alle ? { monat: this._monat || "", alle_ladungen: true } : { monat: this._monat || "" });
+        } catch (err) {
+          if (!alle) throw err;
+          // ältere Fahrtenbuch-Version ohne alle_ladungen: ohne Summen weiter
+          antwort = await this._dienst("fahrtenbuch_liste", { monat: this._monat || "" });
+        }
+        if (nr !== this._ladeNr) return;
+        if (!antwort || antwort.ok === false || !antwort.summe_monat) throw new Error((antwort && antwort.fehler) || "keine Daten");
+        if (antwort.namen) namenSetzen(antwort.namen);
+        if (istZahl(antwort.annahme_l100) && !this._cfg.astra_annahme) this._annahme = Number(antwort.annahme_l100);
+        this._daten = antwort;
+        this._monat = antwort.monat;
+        this._fehler = "";
+      } catch (err) {
+        if (nr !== this._ladeNr) return;
+        this._fehler = "Fahrtenbuch nicht erreichbar: " + fehlerText(err);
+      }
+      this._laedt = false;
+      this._render();
+      if (this._dlg && this._dlg.art === "einstellungen") this._dialogRender(false);
+    }
+
+    _modell() {
+      const st = this._hass && this._hass.states[this._cfg.sensor];
+      return {
+        cfg: this._cfg,
+        daten: this._daten,
+        tab: this._tab,
+        aw: this._aw || AW_STANDARD,
+        monat: this._monat || (this._daten && this._daten.monat) || heuteIn(this._tz()).slice(0, 7),
+        heute: heuteIn(this._tz()),
+        laedt: this._laedt,
+        fehler: this._fehler,
+        meldung: this._meldung,
+        offen: this._offen || (st ? "" : (this._daten && this._daten.offen) || ""),
+        annahme: Number.isFinite(this._annahme) ? this._annahme : null,
+      };
+    }
+
+    _tz() {
+      return (this._hass && this._hass.config && this._hass.config.time_zone) || undefined;
+    }
+
+    _render() {
+      if (!this._cfg || !this._hass) return;
+      this.classList.toggle("dunkel", !!(this._hass.themes && this._hass.themes.darkMode));
+      this._tipEl = null;
+      this._tipFest = false;
+      this.shadowRoot.innerHTML = `<style>${KARTEN_CSS}</style>${karteHtml(this._modell())}`;
+    }
+
+    _melden(text) {
+      this._meldung = text;
+      clearTimeout(this._meldungTimer);
+      this._meldungTimer = setTimeout(() => {
+        this._meldung = "";
+        this._render();
+      }, 6000);
+      this._render();
+    }
+
+    // ---- Klicks in der Karte ----
+
+    _klick(e) {
+      const el = e.composedPath().find((x) => x && x.dataset && x.dataset.a);
+      if (!el || el.disabled || el.dataset.a !== "sp") this._tipWeg();
+      if (!el || el.disabled) return;
+      const a = el.dataset.a;
+      const v = el.dataset.v;
+      const id = el.dataset.id;
+      const d = this._daten;
+      if (a === "tab") {
+        this._tab = v;
+        try { localStorage.setItem("fbk_tab", v); } catch (err) { /* egal */ }
+        this._render();
+        if (v === "summen" && d && !Array.isArray(d.ladungen_alle) && !this._laedt) this._laden();
+      } else if (a === "aw") {
+        this._aw = awPruefen({ ...this._aw, [el.dataset.k]: v });
+        try { localStorage.setItem("fbk_aw", JSON.stringify(this._aw)); } catch (err) { /* egal */ }
+        this._render();
+      } else if (a === "sp") {
+        if (this._tipEl === el && this._tipFest) this._tipWeg();
+        else this._tipZeigen(el, true);
+      } else if (a === "monat") {
+        const monate = [...((d && d.monate) || [])].sort();
+        const neu = monate[monate.indexOf(this._monat) + parseInt(v, 10)];
+        if (neu) {
+          this._monat = neu;
+          this._laden();
+        }
+      } else if (a === "einstellungen") {
+        if (d) this._dialogEinstellungen();
+      } else if (a === "fahrt") {
+        const f = ((d && d.fahrten) || []).find((x) => x.id === id);
+        if (f) this._dialogFahrt(f);
+      } else if (a === "ladung") {
+        const l = ((d && d.ladungen) || []).find((x) => x.id === id);
+        if (l) this._dialogLadung(l);
+      } else if (a === "tankung") {
+        const t = ((d && d.tankungen) || []).find((x) => x.id === id);
+        if (t) this._dialogTanken(t);
+      } else if (a === "tanken-neu") {
+        this._dialogTanken(null);
+      }
+    }
+
+    // ---- Summen: Wert zur Säule beim Zeigen, Antippen oder per Tastatur ----
+
+    _summenJetzt() {
+      const d = this._daten;
+      if (!d || !Array.isArray(d.ladungen_alle)) return null;
+      const m = this._modell();
+      const aw = awPruefen(m.aw);
+      return { r: summen(d.ladungen_alle, aw.sicht, aw.zeitraum, m.monat, m.heute), mass: aw.mass };
+    }
+
+    _tipZeigen(el, fest) {
+      const sc = el.closest(".sc");
+      const tip = sc && sc.querySelector(".sc-tip");
+      const plot = sc && sc.querySelector(".sc-p");
+      const s = this._summenJetzt();
+      const z = s && s.r.achse[Number(el.dataset.i)];
+      if (!tip || !plot || !z || !(z.ladungen > 0)) {
+        this._tipWeg();
+        return;
+      }
+      if (this._tipEl && this._tipEl !== el) this._tipEl.classList.remove("hv");
+      const neu = (tag, cls, text) => {
+        const x = document.createElement(tag);
+        if (cls) x.className = cls;
+        if (text !== undefined) x.textContent = text;
+        return x;
+      };
+      const wt = (v) => (s.mass === "eur" ? eur(v) : `${zahl(v, 1)}${NB}kWh`);
+      tip.textContent = "";
+      tip.append(neu("div", "tk", z.titel));
+      for (const t of [...s.r.teile].reverse()) {
+        const zeile = neu("div", "tz");
+        zeile.append(neu("i", t.cls), neu("b", "", wt(s.mass === "eur" ? z.eur[t.k] : z.kwh[t.k])), neu("span", "", t.name));
+        tip.append(zeile);
+      }
+      tip.append(neu("div", "ts", `zusammen ${wt(s.mass === "eur" ? z.summe_eur : z.summe_kwh)}${z.offen_n ? ` · ${z.offen_n}${NB}ohne Preis` : ""}`));
+      tip.hidden = false;
+      const p = plot.getBoundingClientRect();
+      const c = el.getBoundingClientRect();
+      const bar = (el.querySelector(".sb") || el).getBoundingClientRect();
+      const tw = tip.offsetWidth;
+      const th = tip.offsetHeight;
+      const mitte = c.left - p.left + c.width / 2;
+      let links = mitte - tw / 2;
+      let oben = bar.top - p.top - th - 6;
+      if (oben < 0) {
+        // kein Platz über der Säule: daneben, oben im Diagramm
+        oben = 0;
+        links = mitte < p.width / 2 ? c.right - p.left + 4 : c.left - p.left - tw - 4;
+      }
+      tip.style.left = `${Math.max(0, Math.min(p.width - tw, links))}px`;
+      tip.style.top = `${oben}px`;
+      el.classList.add("hv");
+      this._tipEl = el;
+      this._tipFest = !!fest;
+    }
+
+    _tipWeg() {
+      const el = this._tipEl;
+      if (el) {
+        el.classList.remove("hv");
+        const sc = el.closest(".sc");
+        const tip = sc && sc.querySelector(".sc-tip");
+        if (tip) tip.hidden = true;
+      }
+      this._tipEl = null;
+      this._tipFest = false;
+    }
+
+    // ---- Dialoge öffnen ----
+
+    _dialogFahrt(f) {
+      this._dlg = {
+        art: "fahrt", e: f, schritt: "form", busy: false, fehler: "",
+        f: { von: f.von_eigen || "", nach: f.nach_eigen || "", vonMerken: false, nachMerken: false, fahrer: f.fahrer || "", notiz: f.notiz || "" },
+      };
+      this._dialogZeigen();
+    }
+
+    _dialogLadung(l) {
+      this._dlg = {
+        art: "ladung", e: l, schritt: "form", busy: false, fehler: "",
+        f: {
+          ort: l.ort_eigen || "", ortMerken: false, kwh: feldWert(l.kwh_eingetragen), preis: feldWert(l.preis_eingetragen),
+          betrag: feldWert(l.betrag_eingetragen), preisMerken: false, notiz: l.notiz || "",
+        },
+      };
+      this._dialogZeigen();
+    }
+
+    _dialogTanken(t) {
+      const daten = this._daten || {};
+      const bp = daten.einstellungen && daten.einstellungen.benzinpreis;
+      this._dlg = {
+        art: "tanken", e: t, schritt: "form", busy: false, fehler: "", frage: "",
+        f: t
+          ? { id: t.id, datum: t.datum, km: String(t.km_stand ?? ""), liter: feldWert(t.liter), preis: feldWert(t.preis_l), betrag: feldWert(t.eur), voll: !!t.voll, notiz: t.notiz || "", preisGetippt: false, betragGetippt: false }
+          : { id: "", datum: heuteIn(this._tz()), km: "", liter: "", preis: feldWert(bp), betrag: "", voll: true, notiz: "", preisGetippt: false, betragGetippt: false },
+      };
+      this._dialogZeigen();
+    }
+
+    _dialogEinstellungen() {
+      const daten = this._daten;
+      const e = daten.einstellungen || {};
+      const ortpreise = {};
+      for (const p of daten.ortpreise || []) ortpreise[p.key] = feldWert(p.preis_kwh);
+      this._dlg = {
+        art: "einstellungen", e: null, schritt: "form", busy: false, fehler: "", info: "", ortLoeschen: "", nachtragen: false,
+        f: { sonne: feldWert(e.sonne_ct), osm: !!e.adressen_osm, ortpreise },
+      };
+      this._dialogZeigen();
+    }
+
+    _dialogZeigen() {
+      if (!this._dlgHost) {
+        const host = document.createElement("div");
+        host.setAttribute("data-fahrtenbuch", "dialog");
+        const root = host.attachShadow({ mode: "open" });
+        root.addEventListener("click", (e) => this._dlgKlick(e));
+        root.addEventListener("change", (e) => this._dlgFeld(e, true));
+        root.addEventListener("input", (e) => this._dlgFeld(e, false));
+        this._esc = (e) => {
+          if (e.key === "Escape" && this._dlg && !this._dlg.busy) this._dialogZu();
+        };
+        document.addEventListener("keydown", this._esc);
+        document.body.appendChild(host);
+        this._dlgHost = host;
+      }
+      this._dialogRender(true);
+    }
+
+    _dialogRender(oben) {
+      if (!this._dlgHost || !this._dlg) return;
+      const root = this._dlgHost.shadowRoot;
+      const alteBox = root.querySelector(".box");
+      const scroll = alteBox && !oben ? alteBox.scrollTop : 0;
+      // Datumsauswahl passend zum hellen oder dunklen Design von Home Assistant
+      this._dlgHost.style.colorScheme = this._hass.themes && this._hass.themes.darkMode ? "dark" : "light";
+      root.innerHTML = `<style>${DIALOG_CSS}</style><div class="hg"><div class="box" role="dialog" aria-modal="true">${dialogHtml(this._dlg, this._modell())}</div></div>`;
+      const box = root.querySelector(".box");
+      if (box) box.scrollTop = scroll;
+    }
+
+    _dialogZu() {
+      if (this._dlgHost) {
+        this._dlgHost.remove();
+        this._dlgHost = null;
+      }
+      if (this._esc) document.removeEventListener("keydown", this._esc);
+      this._esc = null;
+      this._dlg = null;
+    }
+
+    _dlgFeld(e, geaendert) {
+      const el = e.composedPath().find((x) => x && x.dataset && (x.dataset.f || x.dataset.op));
+      if (!el || !this._dlg) return;
+      const d = this._dlg;
+      const f = d.f;
+      if (el.dataset.op) {
+        f.ortpreise[el.dataset.op] = el.value;
+        return;
+      }
+      const k = el.dataset.f;
+      f[k] = el.type === "checkbox" ? el.checked : el.value;
+      if (!geaendert && k === "preis") f.preisGetippt = true;
+      if (!geaendert && k === "betrag") f.betragGetippt = true;
+      if (d.art === "tanken" && ["liter", "preis", "betrag"].includes(k)) {
+        const h = this._dlgHost.shadowRoot.querySelector("[data-hinweis]");
+        if (h) h.textContent = tankHinweis(f);
+      }
+      if (geaendert && (el.type === "checkbox" || k === "fahrer")) this._dialogRender(false);
+    }
+
+    _dlgKlick(e) {
+      const el = e.composedPath().find((x) => x && x.dataset && x.dataset.a);
+      if (!el || !this._dlg) return;
+      const d = this._dlg;
+      const a = el.dataset.a;
+      const v = el.dataset.v;
+      if (d.busy || el.disabled) return;
+      if (a === "zu") this._dialogZu();
+      else if (a === "fahrer") {
+        d.f.fahrer = d.f.fahrer === v ? "" : v;
+        this._dialogRender(false);
+      } else if (a === "speichern") this._speichern();
+      else if (a === "loeschen") {
+        d.schritt = "loeschen";
+        d.fehler = "";
+        this._dialogRender(true);
+      } else if (a === "zurueck") {
+        d.schritt = "form";
+        d.fehler = "";
+        this._dialogRender(true);
+      } else if (a === "del") this._loeschen();
+      else if (a === "trotzdem") this._tankenSpeichern(true);
+      else if (a === "korrigieren") {
+        d.frage = "";
+        this._dialogRender(false);
+      } else if (a === "ort-loeschen") {
+        d.ortLoeschen = v;
+        this._dialogRender(false);
+      } else if (a === "ort-loeschen-ja") this._ortLoeschen(v);
+      else if (a === "nachtragen") this._nachtragen();
+    }
+
+    _beschaeftigt(an) {
+      if (!this._dlg) return;
+      this._dlg.busy = an;
+      if (an) this._dlg.fehler = "";
+      this._dialogRender(false);
+    }
+
+    _dlgFehler(text) {
+      if (!this._dlg) return;
+      this._dlg.busy = false;
+      this._dlg.fehler = text;
+      this._dialogRender(false);
+    }
+
+    _nachAenderung(text) {
+      this._dialogZu();
+      this._melden(text);
+      this._laden();
+    }
+
+    async _pruefe(antwort) {
+      if (!antwort || antwort.ok === false) throw new Error((antwort && antwort.fehler) || "keine Antwort");
+      return antwort;
+    }
+
+    // ---- Speichern ----
+
+    _speichern() {
+      const art = this._dlg.art;
+      if (art === "fahrt") this._fahrtSpeichern();
+      else if (art === "ladung") this._ladungSpeichern();
+      else if (art === "tanken") this._tankenSpeichern(false);
+      else this._einstellungenSpeichern();
+    }
+
+    async _fahrtSpeichern() {
+      const d = this._dlg;
+      const f = d.e;
+      const x = d.f;
+      const von = String(x.von || "").trim();
+      const nach = String(x.nach || "").trim();
+      if ((x.vonMerken && !von) || (x.nachMerken && !nach)) return this._dlgFehler("Zum Merken bitte einen Namen eintragen.");
+      this._beschaeftigt(true);
+      try {
+        if (x.vonMerken) await this._pruefe(await this._dienst("fahrtenbuch_ort_benennen", { lat: f.von_lat, lon: f.von_lon, name: von, radius: 150 }));
+        if (x.nachMerken) await this._pruefe(await this._dienst("fahrtenbuch_ort_benennen", { lat: f.nach_lat, lon: f.nach_lon, name: nach, radius: 150 }));
+        await this._pruefe(await this._dienst("fahrtenbuch_aendern", {
+          art: "fahrt", id: f.id, von_name: x.vonMerken ? "" : von, nach_name: x.nachMerken ? "" : nach,
+          fahrer: String(x.fahrer || "").trim(), notiz: String(x.notiz || "").trim(),
+        }));
+        this._nachAenderung(x.vonMerken || x.nachMerken ? "Gespeichert – der Name gilt jetzt für alle Fahrten an diesem Ort" : "Fahrt gespeichert");
+      } catch (err) {
+        this._dlgFehler("Nicht gespeichert: " + fehlerText(err));
+      }
+    }
+
+    async _ladungSpeichern() {
+      const d = this._dlg;
+      const l = d.e;
+      const x = d.f;
+      const name = String(x.ort || "").trim();
+      const kwh = zahlLesen(x.kwh);
+      const preis = zahlLesen(x.preis);
+      const betrag = zahlLesen(x.betrag);
+      if ([kwh, preis, betrag].some((z) => Number.isNaN(z) || (z !== null && z < 0))) return this._dlgFehler("Bitte Zahlen eintragen, z. B. 0,59.");
+      if (x.ortMerken && !name) return this._dlgFehler("Zum Merken bitte einen Namen für den Ort eintragen.");
+      if (x.preisMerken && preis === null) return this._dlgFehler("Zum Merken bitte einen Preis je kWh eintragen.");
+      this._beschaeftigt(true);
+      try {
+        if (x.ortMerken) {
+          const o = { lat: l.lat, lon: l.lon, name, radius: 150 };
+          if (x.preisMerken) o.preis_kwh = preis;
+          await this._pruefe(await this._dienst("fahrtenbuch_ort_benennen", o));
+        }
+        const daten = {
+          art: "ladung", id: l.id, ort_name: x.ortMerken ? "" : name, notiz: String(x.notiz || "").trim(),
+          kwh: kwh === null ? "" : String(kwh), betrag: betrag === null ? "" : String(betrag),
+        };
+        if (x.ortMerken && x.preisMerken) daten.preis_kwh = "";
+        else {
+          daten.preis_kwh = preis === null ? "" : String(preis);
+          if (x.preisMerken) daten.preis_merken = true;
+        }
+        await this._pruefe(await this._dienst("fahrtenbuch_aendern", daten));
+        this._nachAenderung(x.preisMerken ? "Gespeichert – der Preis gilt jetzt für alle Ladungen an diesem Ort" : "Ladung gespeichert");
+      } catch (err) {
+        this._dlgFehler("Nicht gespeichert: " + fehlerText(err));
+      }
+    }
+
+    async _tankenSpeichern(trotzdem) {
+      const d = this._dlg;
+      const erg = tankDaten(d.f);
+      if (erg.fehler) return this._dlgFehler(erg.fehler);
+      if (trotzdem) erg.daten.trotzdem = true;
+      this._beschaeftigt(true);
+      try {
+        const r = await this._dienst("fahrtenbuch_tanken", erg.daten);
+        if (r && r.frage) {
+          if (!this._dlg) return;
+          d.busy = false;
+          d.frage = r.fehler || "Bitte prüfen.";
+          this._dialogRender(false);
+          return;
+        }
+        await this._pruefe(r);
+        const t = r.tankung;
+        let text = "Tankung gespeichert";
+        if (t && istZahl(t.l100)) text += ` – ${zahl(t.l100, 1)}${NB}l/100${NB}km`;
+        this._nachAenderung(text);
+      } catch (err) {
+        this._dlgFehler("Nicht gespeichert: " + fehlerText(err));
+      }
+    }
+
+    async _einstellungenSpeichern() {
+      const d = this._dlg;
+      const x = d.f;
+      const daten = this._daten;
+      const sonne = zahlLesen(x.sonne);
+      if (sonne === null || Number.isNaN(sonne) || sonne < 0 || sonne > 100) return this._dlgFehler("Sonnenstrom: bitte einen Wert in ct/kWh eintragen, z. B. 8.");
+      const ortAenderungen = [];
+      for (const p of daten.ortpreise || []) {
+        const neu = String(x.ortpreise[p.key] ?? "").trim();
+        if (neu === feldWert(p.preis_kwh)) continue;
+        const z = zahlLesen(neu);
+        if (Number.isNaN(z) || (z !== null && z < 0)) return this._dlgFehler(`Preis für ${p.name}: bitte eine Zahl eintragen, z. B. 0,59.`);
+        ortAenderungen.push({ ortpreis_key: p.key, ortpreis: z === null ? "" : String(z) });
+      }
+      const osmNeu = !!x.osm && !(daten.einstellungen || {}).adressen_osm;
+      this._beschaeftigt(true);
+      try {
+        await this._pruefe(await this._dienst("fahrtenbuch_einstellungen", { sonne_ct: sonne, adressen_osm: !!x.osm }));
+        for (const a of ortAenderungen) await this._pruefe(await this._dienst("fahrtenbuch_einstellungen", a));
+        this._nachAenderung(osmNeu ? "Gespeichert – Adressen werden im Hintergrund nachgeschlagen" : "Einstellungen gespeichert");
+      } catch (err) {
+        this._dlgFehler("Nicht gespeichert: " + fehlerText(err));
+      }
+    }
+
+    async _loeschen() {
+      const d = this._dlg;
+      const art = d.art === "tanken" ? "tankung" : d.art;
+      this._beschaeftigt(true);
+      try {
+        await this._pruefe(await this._dienst("fahrtenbuch_loeschen", { art, id: d.e.id }));
+        this._nachAenderung(art === "fahrt" ? "Fahrt gelöscht" : art === "ladung" ? "Ladung gelöscht" : "Tankung gelöscht");
+      } catch (err) {
+        this._dlgFehler("Nicht gelöscht: " + fehlerText(err));
+      }
+    }
+
+    async _ortLoeschen(id) {
+      this._beschaeftigt(true);
+      try {
+        await this._pruefe(await this._dienst("fahrtenbuch_loeschen", { art: "ort", id }));
+        if (!this._dlg) return;
+        this._dlg.ortLoeschen = "";
+        this._dlg.info = "Ort gelöscht – betroffene Einträge zeigen wieder den automatischen Namen.";
+        this._dlg.busy = false;
+        await this._laden();
+      } catch (err) {
+        this._dlgFehler("Nicht gelöscht: " + fehlerText(err));
+      }
+    }
+
+    async _nachtragen() {
+      const d = this._dlg;
+      d.nachtragen = true;
+      this._beschaeftigt(true);
+      try {
+        const r = await this._pruefe(await this._dienst("fahrtenbuch_nachtragen", { tage: 10 }));
+        if (!this._dlg) return;
+        d.nachtragen = false;
+        d.busy = false;
+        const n = (Number(r.fahrten) || 0) + (Number(r.ladungen) || 0);
+        d.info = n ? `${r.fahrten} Fahrt(en) und ${r.ladungen} Ladung(en) nachgetragen.` : "Nichts gefehlt – alles schon im Fahrtenbuch.";
+        await this._laden();
+      } catch (err) {
+        d.nachtragen = false;
+        this._dlgFehler("Nachtragen fehlgeschlagen: " + fehlerText(err));
+      }
+    }
+  }
+
+  customElements.define("fahrtenbuch-karte", FahrtenbuchKarte);
+  window.customCards = window.customCards || [];
+  window.customCards.push({
+    type: "fahrtenbuch-karte",
+    name: "Fahrtenbuch",
+    description: "Fahrtenbuch mit Verbrauch: Fahrten und Ladungen des E-Autos automatisch, Tankungen des Verbrenners von Hand, Kostenvergleich.",
+    preview: false,
+  });
+  console.info(`%c FAHRTENBUCH-KARTE %c ${FBK_VERSION} `, "background:#2a78d6;color:#fff", "background:#ddd;color:#000");
+}

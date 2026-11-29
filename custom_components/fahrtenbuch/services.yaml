@@ -1,0 +1,202 @@
+liste:
+  fields:
+    monat:
+      example: "2026-11"
+      selector:
+        text:
+    alle_ladungen:
+      selector:
+        boolean:
+
+tanken:
+  fields:
+    datum:
+      example: "2026-11-20"
+      selector:
+        text:
+    km:
+      required: true
+      example: 123456
+      selector:
+        number:
+          min: 0
+          max: 999999
+          mode: box
+    liter:
+      required: true
+      example: 42.5
+      selector:
+        number:
+          min: 0
+          max: 200
+          step: 0.01
+          mode: box
+    preis_l:
+      example: 1.79
+      selector:
+        number:
+          min: 0
+          max: 5
+          step: 0.001
+          mode: box
+    betrag:
+      example: 76.08
+      selector:
+        number:
+          min: 0
+          max: 500
+          step: 0.01
+          mode: box
+    voll:
+      selector:
+        boolean:
+    notiz:
+      selector:
+        text:
+    id:
+      selector:
+        text:
+    trotzdem:
+      selector:
+        boolean:
+
+aendern:
+  fields:
+    art:
+      required: true
+      selector:
+        select:
+          options:
+            - fahrt
+            - ladung
+    id:
+      required: true
+      selector:
+        text:
+    von_name:
+      selector:
+        text:
+    nach_name:
+      selector:
+        text:
+    ort_name:
+      selector:
+        text:
+    fahrer:
+      selector:
+        text:
+    notiz:
+      selector:
+        text:
+    kwh:
+      selector:
+        text:
+    preis_kwh:
+      selector:
+        text:
+    betrag:
+      selector:
+        text:
+    preis_merken:
+      selector:
+        boolean:
+
+ort_benennen:
+  fields:
+    lat:
+      required: true
+      selector:
+        text:
+    lon:
+      required: true
+      selector:
+        text:
+    name:
+      required: true
+      selector:
+        text:
+    radius:
+      example: 150
+      selector:
+        number:
+          min: 30
+          max: 2000
+    preis_kwh:
+      selector:
+        text:
+
+loeschen:
+  fields:
+    art:
+      required: true
+      selector:
+        select:
+          options:
+            - fahrt
+            - ladung
+            - tankung
+            - ort
+    id:
+      required: true
+      selector:
+        text:
+
+einstellungen:
+  fields:
+    sonne_ct:
+      example: 8
+      selector:
+        number:
+          min: 0
+          max: 50
+          step: 0.1
+          mode: box
+    adressen_osm:
+      selector:
+        boolean:
+    ortpreis_key:
+      selector:
+        text:
+    ortpreis:
+      selector:
+        text:
+
+nachtragen:
+  fields:
+    tage:
+      example: 10
+      selector:
+        number:
+          min: 1
+          max: 30
+
+neu_aufbauen:
+  fields:
+    tage:
+      example: 10
+      selector:
+        number:
+          min: 1
+          max: 30
+
+status:
+
+ladebelege_suchen:
+  fields:
+    probelauf:
+      selector:
+        boolean:
+
+ladebelege_uebernehmen:
+
+ladebelege_erkunden:
+  fields:
+    suche:
+      selector:
+        text:
+    max_n:
+      example: 5
+      selector:
+        number:
+          min: 1
+          max: 25

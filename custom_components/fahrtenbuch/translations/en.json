@@ -1,0 +1,411 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Vehicle",
+        "description": "Entities of the EV’s vehicle integration. Existing data in /config/fahrtenbuch/ is used; on the very first start the logbook imports the last 10 days from the history.",
+        "data": {
+          "name_e": "Name of the EV",
+          "name_v": "Name of the combustion car",
+          "upd": "Time of the latest vehicle data",
+          "odo": "Odometer",
+          "soc": "State of charge",
+          "pm": "Ignition / power mode",
+          "tracker": "Location",
+          "cnt": "Energy used since last charge",
+          "cs": "Charging status",
+          "gun": "Charging cable plugged in",
+          "aa": "Driver’s Android Auto",
+          "fahrer_aa": "Driver for Android Auto"
+        },
+        "data_description": {
+          "name_e": "How the electric car is called in the card and sensors, e.g. the brand.",
+          "name_v": "Car whose refuelings you enter by hand – also used for the cost comparison.",
+          "upd": "Sensor with the time of the latest update; when it changes, the logbook evaluates the new data.",
+          "odo": "Mileage of the EV.",
+          "soc": "Battery level in %.",
+          "pm": "State of the car; “parked” are the states you enter on the page Places & costs.",
+          "tracker": "Device tracker of the EV (with coordinates and zones).",
+          "cnt": "Optional: kWh used since the last charge (more precise than % × kWh per %).",
+          "cs": "Optional: charging status as text – if it contains “DC”, the session counts as fast charging.",
+          "gun": "Optional: binary sensor “charging gun plugged in” – detects charging on the road.",
+          "aa": "Optional: binary sensor – if it is on during a trip, the driver below is entered.",
+          "fahrer_aa": "Optional: name entered as driver when Android Auto is connected."
+        }
+      },
+      "wallbox": {
+        "title": "Wallbox",
+        "description": "Optional: charging at home with measured kWh and solar share.",
+        "data": {
+          "wb_auto": "Wallbox: car connected",
+          "wb_zaehler": "Wallbox: total energy",
+          "wb_sitzung": "Wallbox: energy of this connection",
+          "evcc_sonne": "evcc: solar share",
+          "evcc_energie": "evcc: session energy"
+        },
+        "data_description": {
+          "wb_auto": "State of the wallbox: charging, ready, complete = plugged in; no car, disconnected, unplugged = unplugged – or a binary sensor (on = plugged in).",
+          "wb_zaehler": "Energy meter of the wallbox (kWh or Wh).",
+          "wb_sitzung": "Energy of the current connection (kWh or Wh).",
+          "evcc_sonne": "Optional: solar share of the session in % (evcc).",
+          "evcc_energie": "Optional: session energy from evcc – the solar share only counts above 0.1 kWh."
+        }
+      },
+      "orte": {
+        "title": "Places & costs",
+        "description": "Home, free charging, prices and charging invoices.",
+        "data": {
+          "heim_zonen": "Home zones",
+          "firma_zone": "Zone with free charging",
+          "firma_name": "Name of this zone",
+          "strompreis_entitaet": "Electricity price (entity)",
+          "strompreis_ct": "Fixed electricity price",
+          "benzinpreis_entitaet": "Fuel price (entity)",
+          "benzinpreis_eur": "Fixed fuel price",
+          "annahme_entitaet": "Consumption of the combustion car (entity)",
+          "annahme_l100": "Fixed consumption of the combustion car",
+          "geparkt": "“Parked” states",
+          "ladebelege": "Read charging invoices from Gmail",
+          "imap_eintrag": "IMAP account"
+        },
+        "data_description": {
+          "heim_zonen": "Zones that count as “home” (zone.home always).",
+          "firma_zone": "Optional: e.g. at work – charging there costs nothing.",
+          "firma_name": "How the place is called in the card and sums.",
+          "strompreis_entitaet": "Optional: helper or sensor with the grid price in ct/kWh.",
+          "strompreis_ct": "Used without an entity or when it has no value.",
+          "benzinpreis_entitaet": "Optional: helper or sensor with the current fuel price in €/l.",
+          "benzinpreis_eur": "Used without an entity or when it has no value.",
+          "annahme_entitaet": "Optional: helper with the assumed consumption in l/100 km – used for the comparison until two full refuelings are entered.",
+          "annahme_l100": "0 = no assumption.",
+          "geparkt": "Ignition values meaning “off/parked”, separated by commas.",
+          "ladebelege": "Searches charging invoices for sessions on the road without a price via the IMAP integration (Gmail only, read-only).",
+          "imap_eintrag": "Entry of the IMAP integration (empty = first one with a Gmail server)."
+        }
+      }
+    },
+    "error": {
+      "pyscript_aktiv": "The Pyscript version (pyscript/fahrtenbuch.py or pyscript/ladebelege.py) is still running – please remove it first and restart Home Assistant.",
+      "geparkt_leer": "Please enter at least one “parked” state.",
+      "keine_imap": "For charging invoices, set up the IMAP integration with Gmail first.",
+      "firma_ist_zuhause": "This zone is already a home zone."
+    },
+    "abort": {
+      "single_instance_allowed": "The logbook is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Vehicle",
+        "description": "Entities of the EV’s vehicle integration. Existing data in /config/fahrtenbuch/ is used; on the very first start the logbook imports the last 10 days from the history.",
+        "data": {
+          "name_e": "Name of the EV",
+          "name_v": "Name of the combustion car",
+          "upd": "Time of the latest vehicle data",
+          "odo": "Odometer",
+          "soc": "State of charge",
+          "pm": "Ignition / power mode",
+          "tracker": "Location",
+          "cnt": "Energy used since last charge",
+          "cs": "Charging status",
+          "gun": "Charging cable plugged in",
+          "aa": "Driver’s Android Auto",
+          "fahrer_aa": "Driver for Android Auto"
+        },
+        "data_description": {
+          "name_e": "How the electric car is called in the card and sensors, e.g. the brand.",
+          "name_v": "Car whose refuelings you enter by hand – also used for the cost comparison.",
+          "upd": "Sensor with the time of the latest update; when it changes, the logbook evaluates the new data.",
+          "odo": "Mileage of the EV.",
+          "soc": "Battery level in %.",
+          "pm": "State of the car; “parked” are the states you enter on the page Places & costs.",
+          "tracker": "Device tracker of the EV (with coordinates and zones).",
+          "cnt": "Optional: kWh used since the last charge (more precise than % × kWh per %).",
+          "cs": "Optional: charging status as text – if it contains “DC”, the session counts as fast charging.",
+          "gun": "Optional: binary sensor “charging gun plugged in” – detects charging on the road.",
+          "aa": "Optional: binary sensor – if it is on during a trip, the driver below is entered.",
+          "fahrer_aa": "Optional: name entered as driver when Android Auto is connected."
+        }
+      },
+      "wallbox": {
+        "title": "Wallbox",
+        "description": "Optional: charging at home with measured kWh and solar share.",
+        "data": {
+          "wb_auto": "Wallbox: car connected",
+          "wb_zaehler": "Wallbox: total energy",
+          "wb_sitzung": "Wallbox: energy of this connection",
+          "evcc_sonne": "evcc: solar share",
+          "evcc_energie": "evcc: session energy"
+        },
+        "data_description": {
+          "wb_auto": "State of the wallbox: charging, ready, complete = plugged in; no car, disconnected, unplugged = unplugged – or a binary sensor (on = plugged in).",
+          "wb_zaehler": "Energy meter of the wallbox (kWh or Wh).",
+          "wb_sitzung": "Energy of the current connection (kWh or Wh).",
+          "evcc_sonne": "Optional: solar share of the session in % (evcc).",
+          "evcc_energie": "Optional: session energy from evcc – the solar share only counts above 0.1 kWh."
+        }
+      },
+      "orte": {
+        "title": "Places & costs",
+        "description": "Home, free charging, prices and charging invoices.",
+        "data": {
+          "heim_zonen": "Home zones",
+          "firma_zone": "Zone with free charging",
+          "firma_name": "Name of this zone",
+          "strompreis_entitaet": "Electricity price (entity)",
+          "strompreis_ct": "Fixed electricity price",
+          "benzinpreis_entitaet": "Fuel price (entity)",
+          "benzinpreis_eur": "Fixed fuel price",
+          "annahme_entitaet": "Consumption of the combustion car (entity)",
+          "annahme_l100": "Fixed consumption of the combustion car",
+          "geparkt": "“Parked” states",
+          "ladebelege": "Read charging invoices from Gmail",
+          "imap_eintrag": "IMAP account"
+        },
+        "data_description": {
+          "heim_zonen": "Zones that count as “home” (zone.home always).",
+          "firma_zone": "Optional: e.g. at work – charging there costs nothing.",
+          "firma_name": "How the place is called in the card and sums.",
+          "strompreis_entitaet": "Optional: helper or sensor with the grid price in ct/kWh.",
+          "strompreis_ct": "Used without an entity or when it has no value.",
+          "benzinpreis_entitaet": "Optional: helper or sensor with the current fuel price in €/l.",
+          "benzinpreis_eur": "Used without an entity or when it has no value.",
+          "annahme_entitaet": "Optional: helper with the assumed consumption in l/100 km – used for the comparison until two full refuelings are entered.",
+          "annahme_l100": "0 = no assumption.",
+          "geparkt": "Ignition values meaning “off/parked”, separated by commas.",
+          "ladebelege": "Searches charging invoices for sessions on the road without a price via the IMAP integration (Gmail only, read-only).",
+          "imap_eintrag": "Entry of the IMAP integration (empty = first one with a Gmail server)."
+        }
+      }
+    },
+    "error": {
+      "pyscript_aktiv": "The Pyscript version (pyscript/fahrtenbuch.py or pyscript/ladebelege.py) is still running – please remove it first and restart Home Assistant.",
+      "geparkt_leer": "Please enter at least one “parked” state.",
+      "keine_imap": "For charging invoices, set up the IMAP integration with Gmail first.",
+      "firma_ist_zuhause": "This zone is already a home zone."
+    }
+  },
+  "services": {
+    "liste": {
+      "name": "List",
+      "description": "Returns the EV’s trips and charging sessions for a month, all refuelings of the combustion car, figures per month and in total, and settings. Used by the card.",
+      "fields": {
+        "monat": {
+          "name": "Month",
+          "description": "Month as YYYY-MM (empty = current month)."
+        },
+        "alle_ladungen": {
+          "name": "All charging sessions",
+          "description": "Additionally all sessions in short form (for sums per day, month and year)."
+        }
+      }
+    },
+    "tanken": {
+      "name": "Refuel",
+      "description": "Adds or changes (with ID) a refueling of the combustion car. Either €/litre or amount is enough; without both the current fuel price is used. Consumption by the full-tank method.",
+      "fields": {
+        "datum": {
+          "name": "Date",
+          "description": "YYYY-MM-DD, empty = today."
+        },
+        "km": {
+          "name": "Odometer",
+          "description": "Odometer when refueling."
+        },
+        "liter": {
+          "name": "Litres",
+          "description": "Litres refueled."
+        },
+        "preis_l": {
+          "name": "Price per litre",
+          "description": "In € (optional)."
+        },
+        "betrag": {
+          "name": "Amount",
+          "description": "Amount paid in € (optional)."
+        },
+        "voll": {
+          "name": "Full tank",
+          "description": "Filled up completely."
+        },
+        "notiz": {
+          "name": "Note",
+          "description": "Free text."
+        },
+        "id": {
+          "name": "ID",
+          "description": "To change a refueling."
+        },
+        "trotzdem": {
+          "name": "Save anyway",
+          "description": "Even if the odometer does not fit the other refuelings."
+        }
+      }
+    },
+    "aendern": {
+      "name": "Change entry",
+      "description": "Changes a trip (start/destination name, driver, note) or a charging session (place, kWh, price per kWh or amount, note). With “remember price” the price per kWh applies to this place. Empty text resets.",
+      "fields": {
+        "art": {
+          "name": "Type",
+          "description": "fahrt (trip) or ladung (charging)."
+        },
+        "id": {
+          "name": "ID",
+          "description": "ID of the entry."
+        },
+        "von_name": {
+          "name": "Start",
+          "description": "Own name for the start (trip)."
+        },
+        "nach_name": {
+          "name": "Destination",
+          "description": "Own name for the destination (trip)."
+        },
+        "ort_name": {
+          "name": "Charging place",
+          "description": "Own name for the charging place."
+        },
+        "fahrer": {
+          "name": "Driver",
+          "description": "Who drove (trip)."
+        },
+        "notiz": {
+          "name": "Note",
+          "description": "Free text."
+        },
+        "kwh": {
+          "name": "kWh",
+          "description": "Charged kWh according to charger/invoice (empty = automatic)."
+        },
+        "preis_kwh": {
+          "name": "Price per kWh",
+          "description": "In € (empty = automatic)."
+        },
+        "betrag": {
+          "name": "Amount",
+          "description": "Amount paid in € (empty = kWh × price)."
+        },
+        "preis_merken": {
+          "name": "Remember price",
+          "description": "Remember the price per kWh for this place (also for earlier and later sessions there)."
+        }
+      }
+    },
+    "ort_benennen": {
+      "name": "Name a place",
+      "description": "Names a place outside your zones (only in the logbook, no new zone). All trips and sessions nearby get the name, also earlier ones. Optionally with a charging price.",
+      "fields": {
+        "lat": {
+          "name": "Latitude",
+          "description": "Latitude of the place."
+        },
+        "lon": {
+          "name": "Longitude",
+          "description": "Longitude of the place."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name of the place."
+        },
+        "radius": {
+          "name": "Radius",
+          "description": "Radius in metres."
+        },
+        "preis_kwh": {
+          "name": "Price per kWh",
+          "description": "Charging price in € (optional)."
+        }
+      }
+    },
+    "loeschen": {
+      "name": "Delete entry",
+      "description": "Deletes a trip, charging session, refueling or named place.",
+      "fields": {
+        "art": {
+          "name": "Type",
+          "description": "fahrt, ladung, tankung or ort."
+        },
+        "id": {
+          "name": "ID",
+          "description": "ID of the entry."
+        }
+      }
+    },
+    "einstellungen": {
+      "name": "Settings",
+      "description": "Value of solar power (ct/kWh, default 8 = lost feed-in tariff, 0 = free), addresses via OpenStreetMap (coordinates are sent to openstreetmap.org) and charging prices per place.",
+      "fields": {
+        "sonne_ct": {
+          "name": "Solar power",
+          "description": "Value of solar power in ct/kWh."
+        },
+        "adressen_osm": {
+          "name": "Addresses via OpenStreetMap",
+          "description": "Look up addresses for places without zone and own name."
+        },
+        "ortpreis_key": {
+          "name": "Charging place",
+          "description": "zone.… or ort:…"
+        },
+        "ortpreis": {
+          "name": "Price per kWh",
+          "description": "In € for this place (empty = unknown)."
+        }
+      }
+    },
+    "nachtragen": {
+      "name": "Import from history",
+      "description": "Replays the history of the last days and adds missing trips and sessions. Existing entries stay.",
+      "fields": {
+        "tage": {
+          "name": "Days",
+          "description": "How many days back (as far as the Home Assistant history reaches, usually 10)."
+        }
+      }
+    },
+    "neu_aufbauen": {
+      "name": "Rebuild entries",
+      "description": "Detects trips and sessions of the last days again from the history and replaces the entries of this period. Own names, notes and prices stay; older entries and all refuelings are unchanged.",
+      "fields": {
+        "tage": {
+          "name": "Days",
+          "description": "How many days back."
+        }
+      }
+    },
+    "status": {
+      "name": "Status",
+      "description": "State of the detection (for troubleshooting)."
+    },
+    "ladebelege_suchen": {
+      "name": "Search charging invoices",
+      "description": "Searches Gmail for charging invoices of sessions on the road without a price and enters unambiguous amounts.",
+      "fields": {
+        "probelauf": {
+          "name": "Dry run",
+          "description": "Only show what would match – enter nothing."
+        }
+      }
+    },
+    "ladebelege_uebernehmen": {
+      "name": "Accept suggestions",
+      "description": "Also enters the ambiguous suggestions as price."
+    },
+    "ladebelege_erkunden": {
+      "name": "Test charging invoices",
+      "description": "Reads the newest matching invoices and shows the detected sessions (changes nothing).",
+      "fields": {
+        "suche": {
+          "name": "Search",
+          "description": "Gmail search (empty = default search)."
+        },
+        "max_n": {
+          "name": "At most",
+          "description": "At most this many mails."
+        }
+      }
+    }
+  }
+}

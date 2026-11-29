@@ -1,0 +1,411 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Fahrzeug",
+        "description": "Entitäten der Fahrzeug-Integration des E-Autos. Vorhandene Daten in /config/fahrtenbuch/ werden übernommen; beim allerersten Start holt das Fahrtenbuch die letzten 10 Tage aus dem Verlauf.",
+        "data": {
+          "name_e": "Name des E-Autos",
+          "name_v": "Name des Verbrenners",
+          "upd": "Zeitpunkt der letzten Fahrzeugdaten",
+          "odo": "km-Stand",
+          "soc": "Akkustand",
+          "pm": "Zündung / Betriebszustand",
+          "tracker": "Standort",
+          "cnt": "Verbrauchszähler seit dem letzten Laden",
+          "cs": "Ladestatus",
+          "gun": "Ladestecker steckt",
+          "aa": "Android Auto des Fahrers",
+          "fahrer_aa": "Fahrer bei Android Auto"
+        },
+        "data_description": {
+          "name_e": "So heißt das E-Auto in Karte und Sensoren, z. B. die Marke.",
+          "name_v": "Auto, dessen Tankungen du von Hand einträgst – auch für den Kostenvergleich.",
+          "upd": "Sensor mit dem Zeitpunkt der letzten Abfrage; ändert er sich, wertet das Fahrtenbuch die neuen Daten aus.",
+          "odo": "Kilometerstand des E-Autos.",
+          "soc": "Ladestand des Akkus in %.",
+          "pm": "Zustand des Autos; „geparkt“ sind die Zustände, die du auf der Seite Orte & Kosten einträgst.",
+          "tracker": "Device-Tracker des E-Autos (mit Koordinaten und Zonen).",
+          "cnt": "Optional: kWh, die das Auto seit dem letzten Laden verbraucht hat (genauer als Akku-% × kWh je %).",
+          "cs": "Optional: Ladestatus als Text – enthält er „DC“, gilt die Ladung als Schnellladung.",
+          "gun": "Optional: Binärsensor „Ladestecker steckt“ – erkennt Ladungen unterwegs.",
+          "aa": "Optional: Binärsensor – ist er bei einer Fahrt an, wird der Fahrer unten eingetragen.",
+          "fahrer_aa": "Optional: Name, der bei verbundenem Android Auto als Fahrer eingetragen wird."
+        }
+      },
+      "wallbox": {
+        "title": "Wallbox",
+        "description": "Optional: Ladungen zuhause mit gemessenen kWh und Sonnenanteil.",
+        "data": {
+          "wb_auto": "Wallbox: Auto angeschlossen",
+          "wb_zaehler": "Wallbox: Zähler gesamt",
+          "wb_sitzung": "Wallbox: in dieser Verbindung geladen",
+          "evcc_sonne": "evcc: Sonnenanteil",
+          "evcc_energie": "evcc: Energie der Ladung"
+        },
+        "data_description": {
+          "wb_auto": "Zustand der Wallbox: charging, ready, complete = angesteckt; no car, disconnected, unplugged = abgesteckt – oder ein Binärsensor (an = angesteckt).",
+          "wb_zaehler": "Energiezähler der Wallbox (kWh oder Wh).",
+          "wb_sitzung": "Energie der laufenden Verbindung (kWh oder Wh).",
+          "evcc_sonne": "Optional: Sonnenanteil der Ladung in % (evcc).",
+          "evcc_energie": "Optional: Energie der Ladung laut evcc – der Sonnenanteil zählt nur, wenn sie über 0,1 kWh liegt."
+        }
+      },
+      "orte": {
+        "title": "Orte & Kosten",
+        "description": "Zuhause, kostenloses Laden, Preise und Laderechnungen.",
+        "data": {
+          "heim_zonen": "Zuhause-Zonen",
+          "firma_zone": "Zone mit kostenlosem Laden",
+          "firma_name": "Name dieser Zone",
+          "strompreis_entitaet": "Strompreis (Entität)",
+          "strompreis_ct": "Strompreis fest",
+          "benzinpreis_entitaet": "Benzinpreis (Entität)",
+          "benzinpreis_eur": "Benzinpreis fest",
+          "annahme_entitaet": "Verbrauch des Verbrenners (Entität)",
+          "annahme_l100": "Verbrauch des Verbrenners fest",
+          "geparkt": "Zustände „geparkt“",
+          "ladebelege": "Laderechnungen aus Gmail lesen",
+          "imap_eintrag": "IMAP-Zugang"
+        },
+        "data_description": {
+          "heim_zonen": "Zonen, die als „Zuhause“ zählen (zone.home immer).",
+          "firma_zone": "Optional: z. B. beim Arbeitgeber – Ladungen dort kosten nichts.",
+          "firma_name": "So heißt der Ort in Karte und Summen.",
+          "strompreis_entitaet": "Optional: Helfer oder Sensor mit dem Netzstrompreis in ct/kWh.",
+          "strompreis_ct": "Gilt ohne Entität oder wenn sie keinen Wert hat.",
+          "benzinpreis_entitaet": "Optional: Helfer oder Sensor mit dem aktuellen Benzinpreis in €/l.",
+          "benzinpreis_eur": "Gilt ohne Entität oder wenn sie keinen Wert hat.",
+          "annahme_entitaet": "Optional: Helfer mit dem angenommenen Verbrauch in l/100 km – gilt für den Vergleich, bis zwei Volltankungen eingetragen sind.",
+          "annahme_l100": "0 = keine Annahme.",
+          "geparkt": "Werte der Zündung, die „aus/geparkt“ bedeuten, mit Komma getrennt.",
+          "ladebelege": "Sucht über die IMAP-Integration nach Laderechnungen für Ladungen unterwegs ohne Preis (nur Gmail, nur lesen).",
+          "imap_eintrag": "Eintrag der IMAP-Integration (leer = erster mit Gmail-Server)."
+        }
+      }
+    },
+    "error": {
+      "pyscript_aktiv": "Die Pyscript-Fassung (pyscript/fahrtenbuch.py oder pyscript/ladebelege.py) läuft noch – bitte zuerst entfernen und Home Assistant neu starten.",
+      "geparkt_leer": "Bitte mindestens einen Zustand für „geparkt“ angeben.",
+      "keine_imap": "Für Laderechnungen zuerst die IMAP-Integration mit Gmail einrichten.",
+      "firma_ist_zuhause": "Diese Zone ist schon eine Zuhause-Zone."
+    },
+    "abort": {
+      "single_instance_allowed": "Das Fahrtenbuch ist schon eingerichtet."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Fahrzeug",
+        "description": "Entitäten der Fahrzeug-Integration des E-Autos. Vorhandene Daten in /config/fahrtenbuch/ werden übernommen; beim allerersten Start holt das Fahrtenbuch die letzten 10 Tage aus dem Verlauf.",
+        "data": {
+          "name_e": "Name des E-Autos",
+          "name_v": "Name des Verbrenners",
+          "upd": "Zeitpunkt der letzten Fahrzeugdaten",
+          "odo": "km-Stand",
+          "soc": "Akkustand",
+          "pm": "Zündung / Betriebszustand",
+          "tracker": "Standort",
+          "cnt": "Verbrauchszähler seit dem letzten Laden",
+          "cs": "Ladestatus",
+          "gun": "Ladestecker steckt",
+          "aa": "Android Auto des Fahrers",
+          "fahrer_aa": "Fahrer bei Android Auto"
+        },
+        "data_description": {
+          "name_e": "So heißt das E-Auto in Karte und Sensoren, z. B. die Marke.",
+          "name_v": "Auto, dessen Tankungen du von Hand einträgst – auch für den Kostenvergleich.",
+          "upd": "Sensor mit dem Zeitpunkt der letzten Abfrage; ändert er sich, wertet das Fahrtenbuch die neuen Daten aus.",
+          "odo": "Kilometerstand des E-Autos.",
+          "soc": "Ladestand des Akkus in %.",
+          "pm": "Zustand des Autos; „geparkt“ sind die Zustände, die du auf der Seite Orte & Kosten einträgst.",
+          "tracker": "Device-Tracker des E-Autos (mit Koordinaten und Zonen).",
+          "cnt": "Optional: kWh, die das Auto seit dem letzten Laden verbraucht hat (genauer als Akku-% × kWh je %).",
+          "cs": "Optional: Ladestatus als Text – enthält er „DC“, gilt die Ladung als Schnellladung.",
+          "gun": "Optional: Binärsensor „Ladestecker steckt“ – erkennt Ladungen unterwegs.",
+          "aa": "Optional: Binärsensor – ist er bei einer Fahrt an, wird der Fahrer unten eingetragen.",
+          "fahrer_aa": "Optional: Name, der bei verbundenem Android Auto als Fahrer eingetragen wird."
+        }
+      },
+      "wallbox": {
+        "title": "Wallbox",
+        "description": "Optional: Ladungen zuhause mit gemessenen kWh und Sonnenanteil.",
+        "data": {
+          "wb_auto": "Wallbox: Auto angeschlossen",
+          "wb_zaehler": "Wallbox: Zähler gesamt",
+          "wb_sitzung": "Wallbox: in dieser Verbindung geladen",
+          "evcc_sonne": "evcc: Sonnenanteil",
+          "evcc_energie": "evcc: Energie der Ladung"
+        },
+        "data_description": {
+          "wb_auto": "Zustand der Wallbox: charging, ready, complete = angesteckt; no car, disconnected, unplugged = abgesteckt – oder ein Binärsensor (an = angesteckt).",
+          "wb_zaehler": "Energiezähler der Wallbox (kWh oder Wh).",
+          "wb_sitzung": "Energie der laufenden Verbindung (kWh oder Wh).",
+          "evcc_sonne": "Optional: Sonnenanteil der Ladung in % (evcc).",
+          "evcc_energie": "Optional: Energie der Ladung laut evcc – der Sonnenanteil zählt nur, wenn sie über 0,1 kWh liegt."
+        }
+      },
+      "orte": {
+        "title": "Orte & Kosten",
+        "description": "Zuhause, kostenloses Laden, Preise und Laderechnungen.",
+        "data": {
+          "heim_zonen": "Zuhause-Zonen",
+          "firma_zone": "Zone mit kostenlosem Laden",
+          "firma_name": "Name dieser Zone",
+          "strompreis_entitaet": "Strompreis (Entität)",
+          "strompreis_ct": "Strompreis fest",
+          "benzinpreis_entitaet": "Benzinpreis (Entität)",
+          "benzinpreis_eur": "Benzinpreis fest",
+          "annahme_entitaet": "Verbrauch des Verbrenners (Entität)",
+          "annahme_l100": "Verbrauch des Verbrenners fest",
+          "geparkt": "Zustände „geparkt“",
+          "ladebelege": "Laderechnungen aus Gmail lesen",
+          "imap_eintrag": "IMAP-Zugang"
+        },
+        "data_description": {
+          "heim_zonen": "Zonen, die als „Zuhause“ zählen (zone.home immer).",
+          "firma_zone": "Optional: z. B. beim Arbeitgeber – Ladungen dort kosten nichts.",
+          "firma_name": "So heißt der Ort in Karte und Summen.",
+          "strompreis_entitaet": "Optional: Helfer oder Sensor mit dem Netzstrompreis in ct/kWh.",
+          "strompreis_ct": "Gilt ohne Entität oder wenn sie keinen Wert hat.",
+          "benzinpreis_entitaet": "Optional: Helfer oder Sensor mit dem aktuellen Benzinpreis in €/l.",
+          "benzinpreis_eur": "Gilt ohne Entität oder wenn sie keinen Wert hat.",
+          "annahme_entitaet": "Optional: Helfer mit dem angenommenen Verbrauch in l/100 km – gilt für den Vergleich, bis zwei Volltankungen eingetragen sind.",
+          "annahme_l100": "0 = keine Annahme.",
+          "geparkt": "Werte der Zündung, die „aus/geparkt“ bedeuten, mit Komma getrennt.",
+          "ladebelege": "Sucht über die IMAP-Integration nach Laderechnungen für Ladungen unterwegs ohne Preis (nur Gmail, nur lesen).",
+          "imap_eintrag": "Eintrag der IMAP-Integration (leer = erster mit Gmail-Server)."
+        }
+      }
+    },
+    "error": {
+      "pyscript_aktiv": "Die Pyscript-Fassung (pyscript/fahrtenbuch.py oder pyscript/ladebelege.py) läuft noch – bitte zuerst entfernen und Home Assistant neu starten.",
+      "geparkt_leer": "Bitte mindestens einen Zustand für „geparkt“ angeben.",
+      "keine_imap": "Für Laderechnungen zuerst die IMAP-Integration mit Gmail einrichten.",
+      "firma_ist_zuhause": "Diese Zone ist schon eine Zuhause-Zone."
+    }
+  },
+  "services": {
+    "liste": {
+      "name": "Liste",
+      "description": "Liefert Fahrten und Ladungen des E-Autos für einen Monat, alle Tankungen des Verbrenners, die Kennzahlen je Monat und gesamt sowie Einstellungen. Wird von der Karte benutzt.",
+      "fields": {
+        "monat": {
+          "name": "Monat",
+          "description": "Monat im Format JJJJ-MM (leer = aktueller Monat)."
+        },
+        "alle_ladungen": {
+          "name": "Alle Ladungen",
+          "description": "Zusätzlich alle Ladungen in Kurzform (für die Summen je Tag, Monat und Jahr)."
+        }
+      }
+    },
+    "tanken": {
+      "name": "Tanken",
+      "description": "Trägt eine Tankung des Verbrenners ein oder ändert sie (mit Kennung). Aus €/Liter und Betrag genügt eines; fehlt beides, gilt der aktuelle Benzinpreis. Verbrauch nach der Volltank-Methode.",
+      "fields": {
+        "datum": {
+          "name": "Datum",
+          "description": "JJJJ-MM-TT, leer = heute."
+        },
+        "km": {
+          "name": "km-Stand",
+          "description": "km-Stand beim Tanken."
+        },
+        "liter": {
+          "name": "Liter",
+          "description": "Getankte Liter."
+        },
+        "preis_l": {
+          "name": "Preis je Liter",
+          "description": "In € (optional)."
+        },
+        "betrag": {
+          "name": "Betrag",
+          "description": "Bezahlter Betrag in € (optional)."
+        },
+        "voll": {
+          "name": "Vollgetankt",
+          "description": "Bis zum Rand getankt."
+        },
+        "notiz": {
+          "name": "Notiz",
+          "description": "Freier Text."
+        },
+        "id": {
+          "name": "Kennung",
+          "description": "Zum Ändern einer Tankung."
+        },
+        "trotzdem": {
+          "name": "Trotzdem speichern",
+          "description": "Auch wenn der km-Stand nicht zu den anderen Tankungen passt."
+        }
+      }
+    },
+    "aendern": {
+      "name": "Eintrag ändern",
+      "description": "Ändert eine Fahrt (Start-/Zielname, Fahrer, Notiz) oder eine Ladung (Ort, kWh, Preis je kWh oder Betrag, Notiz). Mit „Preis merken“ gilt der Preis je kWh künftig für diesen Ladeort. Leerer Text setzt zurück.",
+      "fields": {
+        "art": {
+          "name": "Art",
+          "description": "fahrt oder ladung."
+        },
+        "id": {
+          "name": "Kennung",
+          "description": "Kennung des Eintrags."
+        },
+        "von_name": {
+          "name": "Start",
+          "description": "Eigener Name für den Start (Fahrt)."
+        },
+        "nach_name": {
+          "name": "Ziel",
+          "description": "Eigener Name für das Ziel (Fahrt)."
+        },
+        "ort_name": {
+          "name": "Ladeort",
+          "description": "Eigener Name für den Ladeort (Ladung)."
+        },
+        "fahrer": {
+          "name": "Fahrer",
+          "description": "Wer ist gefahren (Fahrt)."
+        },
+        "notiz": {
+          "name": "Notiz",
+          "description": "Freier Text."
+        },
+        "kwh": {
+          "name": "kWh",
+          "description": "Geladene kWh laut Ladesäule/Rechnung (leer = automatisch)."
+        },
+        "preis_kwh": {
+          "name": "Preis je kWh",
+          "description": "In € (leer = automatisch)."
+        },
+        "betrag": {
+          "name": "Betrag",
+          "description": "Bezahlter Betrag in € (leer = kWh × Preis)."
+        },
+        "preis_merken": {
+          "name": "Preis merken",
+          "description": "Preis je kWh für diesen Ladeort merken (gilt dann auch für frühere und künftige Ladungen dort)."
+        }
+      }
+    },
+    "ort_benennen": {
+      "name": "Ort benennen",
+      "description": "Gibt einem Ort außerhalb der Zonen einen Namen (nur im Fahrtenbuch, keine neue Zone). Alle Fahrten und Ladungen im Umkreis bekommen ihn, auch frühere. Optional mit Ladepreis.",
+      "fields": {
+        "lat": {
+          "name": "Breitengrad",
+          "description": "Breitengrad des Ortes."
+        },
+        "lon": {
+          "name": "Längengrad",
+          "description": "Längengrad des Ortes."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name des Ortes."
+        },
+        "radius": {
+          "name": "Umkreis",
+          "description": "Umkreis in Metern."
+        },
+        "preis_kwh": {
+          "name": "Preis je kWh",
+          "description": "Ladepreis in € (optional)."
+        }
+      }
+    },
+    "loeschen": {
+      "name": "Eintrag löschen",
+      "description": "Löscht eine Fahrt, Ladung, Tankung oder einen benannten Ort.",
+      "fields": {
+        "art": {
+          "name": "Art",
+          "description": "fahrt, ladung, tankung oder ort."
+        },
+        "id": {
+          "name": "Kennung",
+          "description": "Kennung des Eintrags."
+        }
+      }
+    },
+    "einstellungen": {
+      "name": "Einstellungen",
+      "description": "Wert des Sonnenstroms (ct/kWh, Standard 8 = entgangene Einspeisevergütung, 0 = gratis), Adressen über OpenStreetMap (Koordinaten gehen dann an openstreetmap.org) und Ladepreise je Ort.",
+      "fields": {
+        "sonne_ct": {
+          "name": "Sonnenstrom",
+          "description": "Wert des Sonnenstroms in ct/kWh."
+        },
+        "adressen_osm": {
+          "name": "Adressen über OpenStreetMap",
+          "description": "Adressen für Orte ohne Zone und ohne eigenen Namen nachschlagen."
+        },
+        "ortpreis_key": {
+          "name": "Ladeort",
+          "description": "zone.… oder ort:…"
+        },
+        "ortpreis": {
+          "name": "Preis je kWh",
+          "description": "In € für diesen Ort (leer = unbekannt)."
+        }
+      }
+    },
+    "nachtragen": {
+      "name": "Aus dem Verlauf nachtragen",
+      "description": "Spielt den Verlauf der letzten Tage durch und trägt fehlende Fahrten und Ladungen nach. Vorhandene Einträge bleiben.",
+      "fields": {
+        "tage": {
+          "name": "Tage",
+          "description": "Wie viele Tage zurück (so weit reicht der Verlauf von Home Assistant, meist 10)."
+        }
+      }
+    },
+    "neu_aufbauen": {
+      "name": "Einträge neu aufbauen",
+      "description": "Erkennt Fahrten und Ladungen der letzten Tage neu aus dem Verlauf und ersetzt die bisherigen Einträge dieses Zeitraums. Eigene Namen, Notizen und Preise bleiben, ältere Einträge und alle Tankungen unverändert.",
+      "fields": {
+        "tage": {
+          "name": "Tage",
+          "description": "Wie viele Tage zurück."
+        }
+      }
+    },
+    "status": {
+      "name": "Status",
+      "description": "Zustand der Erkennung (für die Fehlersuche)."
+    },
+    "ladebelege_suchen": {
+      "name": "Ladebelege suchen",
+      "description": "Sucht in Gmail nach Laderechnungen für Ladungen unterwegs ohne Preis und trägt eindeutige Beträge ein.",
+      "fields": {
+        "probelauf": {
+          "name": "Probelauf",
+          "description": "Nur zeigen, was passen würde – nichts eintragen."
+        }
+      }
+    },
+    "ladebelege_uebernehmen": {
+      "name": "Vorschläge übernehmen",
+      "description": "Trägt auch die nicht eindeutigen Vorschläge als Preis ein."
+    },
+    "ladebelege_erkunden": {
+      "name": "Ladebelege testen",
+      "description": "Liest die neuesten passenden Rechnungen und zeigt die erkannten Ladevorgänge (ändert nichts).",
+      "fields": {
+        "suche": {
+          "name": "Suche",
+          "description": "Gmail-Suche (leer = Standardsuche)."
+        },
+        "max_n": {
+          "name": "Höchstens",
+          "description": "So viele Mails höchstens."
+        }
+      }
+    }
+  }
+}
