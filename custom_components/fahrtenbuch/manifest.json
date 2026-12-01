@@ -1,6 +1,6 @@
 {
   "domain": "fahrtenbuch",
-  "name": "Fahrtenbuch",
+  "name": "peBs Fahrtenbuch",
   "after_dependencies": ["recorder", "imap"],
   "codeowners": ["@bryce2071"],
   "config_flow": true,
