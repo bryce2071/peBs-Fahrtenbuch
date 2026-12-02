@@ -8,7 +8,9 @@
  *   Verbrauch seit der letzten Ladung; kWh und Preis eintragen, Preis für den Ort merken
  * - Tanken (Verbrenner): „+ Tanken“ mit Datum, km-Stand, Litern, €/l (Vorschlag: aktueller Benzinpreis) und Betrag;
  *   Verbrauch nach der Volltank-Methode. Beleg: Foto aufnehmen oder Bild/PDF wählen – mit Paperless-ngx wird er dort
- *   abgelegt und Liter, €/l, Betrag (bei neuen Tankungen auch Datum und Tankstelle) in die Maske übernommen
+ *   abgelegt und Liter, €/l, Betrag (bei neuen Tankungen auch Datum und Tankstelle) in die Maske übernommen.
+ *   Neue Belege in Paperless (z. B. E-Belege der Tankstellen-App) und hochgeladene Belege ohne gespeicherte Tankung
+ *   stehen als Vorschläge über der Liste: antippen = Maske mit allen Werten, nur der km-Stand fehlt
  * - Übersicht: Monat und gesamt, Vergleich E-Auto ↔ Verbrenner (ohne Tankungen mit dem angenommenen Verbrauch)
  * - Summen: geladene kWh und bezahlte € je Tag (Monat oben), Monat (dessen Jahr) oder Jahr – nach Ort
  *   (kostenloser Ladeort, Zuhause, Auswärts) oder nach Kosten (kostenlos, kostengünstig, teuer); Diagramm und Tabelle
@@ -22,7 +24,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.3.1";
+const FBK_VERSION = "1.4.0";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WT_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
@@ -530,13 +532,40 @@ export function tankungZeileHtml(t) {
 </div>`;
 }
 
+export function vorschlaegeVon(daten) {
+  const v = daten && daten.tankbelege && daten.tankbelege.vorschlaege;
+  return Array.isArray(v) ? v : [];
+}
+
+// Vorschlag: Beleg ohne Tankung (aus Paperless oder hochgeladen, aber nicht gespeichert)
+export function vorschlagZeileHtml(v) {
+  const w = v.werte || {};
+  const tag = /^\d{4}-\d{2}-\d{2}$/.test(String(v.datum || "")) ? datumKurz(v.datum) : "";
+  const kopf = [tag, w.tankstelle || ""].filter(Boolean).join(" · ") || "Tankbeleg";
+  const werte = belegWerteText(w) || (v.status === "fehler" ? "noch nicht gelesen" : "Werte nicht lesbar – beim Eintragen selbst ergänzen");
+  const herkunft = v.quelle === "paperless" ? "aus Paperless" : "hochgeladen, Tankung noch nicht gespeichert";
+  return `<div class="z vz" data-a="vorschlag" data-id="${esc(v.id)}" role="button" tabindex="0">
+  <div class="zm">
+    <div class="z1"><span class="weg">${esc(kopf)}</span></div>
+    <div class="z2"><span>${esc(werte)}</span></div>
+    <div class="z3">${esc(herkunft)}</div>
+  </div>
+  <button class="icon" data-a="vorschlag-weg" data-id="${esc(v.id)}" title="Verwerfen" aria-label="Verwerfen">${icon("mdi:close")}</button>
+</div>`;
+}
+
 export function tankenHtml(m) {
   const d = m.daten;
   const liste = d.tankungen || [];
   const g = d.summe_gesamt.astra || {};
+  const vorschlaege = vorschlaegeVon(d);
   let html = `<div class="leiste"><button class="knopf" data-a="tanken-neu">${icon("mdi:plus")}Tanken</button>`;
   if (istZahl(g.l100)) html += `<span class="klein">gesamt ${esc(zahl(g.l100, 1))}${NB}l/100${NB}km · ${esc(zahl(g.eur100, 2))}${NB}€/100${NB}km</span>`;
   html += `</div>`;
+  if (vorschlaege.length) {
+    const titel = vorschlaege.length === 1 ? "Neuer Tankbeleg" : `${vorschlaege.length} neue Tankbelege`;
+    html += `<div class="vorschlaege"><div class="v-kopf">${icon("mdi:receipt-text-plus-outline")}<span>${esc(titel)} – antippen, km-Stand eintragen, speichern</span></div>${vorschlaege.map(vorschlagZeileHtml).join("")}</div>`;
+  }
   if (!liste.length) {
     return `${html}<div class="leer">Noch keine Tankung eingetragen.<br>Beim Tanken Liter, km-Stand und Preis eintragen – ab der zweiten Volltankung steht hier der Verbrauch.</div>`;
   }
@@ -920,7 +949,7 @@ export function karteHtml(m) {
 </div>
 ${offen}${status}
 ${d ? kachelnHtml(m) : ""}
-<div class="tabs" role="tablist">${TABS.map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" class="${m.tab === k ? "an" : ""}" aria-selected="${m.tab === k}">${n}</button>`).join("")}</div>
+<div class="tabs" role="tablist">${TABS.map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" class="${m.tab === k ? "an" : ""}" aria-selected="${m.tab === k}">${n}${k === "tanken" && vorschlaegeVon(d).length ? `<span class="tab-zahl">${vorschlaegeVon(d).length}</span>` : ""}</button>`).join("")}</div>
 <div class="inhalt${m.laedt && d && d.monat !== m.monat ? " alt" : ""}">${inhalt}</div>
 </ha-card>`;
 }
@@ -1205,6 +1234,12 @@ ha-card { padding: 10px 12px 10px; }
 .liste-info { margin: 10px 2px 2px; }
 .knopf { display: inline-flex; align-items: center; gap: 2px; border: 0; border-radius: 18px; padding: 7px 16px 7px 10px; background: var(--primary-color); color: var(--text-primary-color, #fff); font: inherit; cursor: pointer; }
 .knopf ha-icon { --mdc-icon-size: 18px; }
+.tab-zahl { display: inline-block; min-width: 1.3em; margin-left: 4px; padding: 0 5px; border-radius: 9px; font-size: .78em; line-height: 1.45; font-weight: 600; background: var(--accent-color, #ff9800); color: #fff; box-sizing: border-box; }
+.vorschlaege { margin: 10px 0 6px; padding: 8px 8px 4px; border-radius: 12px; background: rgba(255,152,0,.10); border: 1px solid rgba(255,152,0,.35); }
+.v-kopf { display: flex; align-items: center; gap: 8px; font-size: .85em; padding: 0 2px 4px; }
+.v-kopf ha-icon { --mdc-icon-size: 18px; color: var(--accent-color, #ff9800); flex: none; }
+.vz { align-items: center; background: var(--card-background-color, var(--ha-card-background, #fff)); }
+.vz .icon { flex: none; }
 .klein { font-size: .84em; color: var(--secondary-text-color); }
 .leer { color: var(--secondary-text-color); padding: 20px 8px; text-align: center; line-height: 1.6; }
 .block { margin: 14px 0 6px; }
@@ -1454,7 +1489,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       if (!this._cfg) return;
       const st = hass.states[this._cfg.sensor];
       const attr = (st && st.attributes) || {};
-      const ver = attr.version;
+      const ver = attr.version === undefined ? undefined : `${attr.version}|${attr.tankbelege_neu ?? ""}`;
       const offen = attr.offen || "";
       const an = this._cfg.astra_annahme ? hass.states[this._cfg.astra_annahme] : null;
       const annahme = istZahl(attr.annahme_l100) ? Number(attr.annahme_l100) : an ? parseFloat(an.state) : NaN;
@@ -1505,7 +1540,8 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       clearTimeout(this._verTimer);
       clearTimeout(this._meldungTimer);
       if (this._sichtbar) document.removeEventListener("visibilitychange", this._sichtbar);
-      this._dialogZu();
+      // Eine offene Maske bleibt: Die Home-Assistant-App springt z. B. nach der Fotoauswahl auf die erste Ansicht
+      // („erste Ansicht beim App-Start“). Nach dem Speichern geht es zurück zur Karte.
     }
 
     // ---- Daten ----
@@ -1630,6 +1666,11 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         if (t) this._dialogTanken(t);
       } else if (a === "tanken-neu") {
         this._dialogTanken(null);
+      } else if (a === "vorschlag") {
+        const v = vorschlaegeVon(d).find((x) => x.id === id);
+        if (v) this._dialogVorschlag(v);
+      } else if (a === "vorschlag-weg") {
+        this._vorschlagVerwerfen(id);
       }
     }
 
@@ -1733,9 +1774,56 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
           : { id: "", datum: heuteIn(this._tz()), km: "", liter: "", preis: feldWert(bp), betrag: "", voll: true, notiz: "", preisGetippt: false, betragGetippt: false, beleg: "", belegAlt: "" },
         beleg: t && t.beleg ? { id: t.beleg, status: "laden", typ: "", werte: {} } : null,
         belegLaedt: false, belegFehler: "", belegGross: false, belegEingetragen: false, belegHochladen: null,
+        hochgeladen: [], abgenommen: [], vorschlag: "",
       };
       this._dialogZeigen();
       if (this._dlg.beleg) this._belegLaden(this._dlg);
+    }
+
+    // Vorschlag eintragen: neue Tankung mit den Werten und dem Beleg, nur der km-Stand fehlt noch
+    _dialogVorschlag(v) {
+      this._dialogTanken(null);
+      const d = this._dlg;
+      const f = d.f;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(v.datum || ""))) f.datum = v.datum;
+      f.datumGetippt = true;
+      belegWerteEintragen(f, v.werte, false, true);
+      f.beleg = v.id;
+      d.vorschlag = v.id;
+      d.beleg = { ...v, vorschau: "" };
+      d.belegEingetragen = true;
+      this._dialogRender(true);
+      this._belegBild(d, d.beleg);
+    }
+
+    async _vorschlagVerwerfen(id) {
+      try {
+        await this._pruefe(await this._dienst("fahrtenbuch_tankbelege_verwerfen", { id }));
+        this._melden("Beleg verworfen – in Paperless bleibt er");
+      } catch (err) {
+        this._melden("Nicht verworfen: " + fehlerText(err));
+      }
+      this._laden();
+    }
+
+    // Hochgeladene Belege, die keine Tankung bekommen, nicht als Vorschlag anbieten
+    _belegeVerwerfen(ids) {
+      const liste = [...new Set((ids || []).filter(Boolean))];
+      if (!liste.length) return;
+      this._dienst("fahrtenbuch_tankbelege_verwerfen", { id: liste.join(",") }).catch(() => {});
+    }
+
+    // Nach dem Speichern zurück zur Karte, falls die App inzwischen eine andere Ansicht zeigt
+    _zurueckZurKarte() {
+      const ziel = this._dlgPfad;
+      this._dlgPfad = "";
+      if (!ziel || this.isConnected || location.pathname + location.search === ziel) return;
+      try {
+        history.pushState(null, "", ziel);
+        window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
+      } catch (err) {
+        /* egal */
+      }
     }
 
     _dialogEinstellungen() {
@@ -1764,6 +1852,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         document.addEventListener("keydown", this._esc);
         document.body.appendChild(host);
         this._dlgHost = host;
+        this._dlgPfad = location.pathname + location.search;
       }
       this._dialogRender(true);
     }
@@ -1780,8 +1869,15 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       if (box) box.scrollTop = scroll;
     }
 
-    _dialogZu() {
-      if (this._dlg) this._belegFreigeben(this._dlg);
+    _dialogZu(abbruch = true) {
+      const d = this._dlg;
+      if (d) {
+        this._belegFreigeben(d);
+        if (abbruch && d.art === "tanken") {
+          d.abgebrochen = true;
+          this._belegeVerwerfen(d.hochgeladen);
+        }
+      }
       if (this._dlgHost) {
         this._dlgHost.remove();
         this._dlgHost = null;
@@ -1851,6 +1947,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         d.belegGross = !d.belegGross;
         this._belegAnzeigen(d);
       } else if (a === "beleg-weg") {
+        if (d.beleg && d.beleg.id !== d.f.belegAlt && d.abgenommen) d.abgenommen.push(d.beleg.id);
         this._belegFreigeben(d);
         d.beleg = null;
         d.f.beleg = "";
@@ -1977,8 +2074,10 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         }
         d.belegLaedt = false;
         d.belegHochladen = null;
+        if (b && d.hochgeladen) d.hochgeladen.push(b.id);
         if (this._dlg !== d) {
           if (b && b.vorschau) URL.revokeObjectURL(b.vorschau);
+          if (b && d.abgebrochen) this._belegeVerwerfen([b.id]);
           return;
         }
         if (b) {
@@ -2041,7 +2140,8 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
     }
 
     _nachAenderung(text) {
-      this._dialogZu();
+      this._dialogZu(false);
+      this._zurueckZurKarte();
       this._melden(text);
       this._laden();
     }
@@ -2139,6 +2239,8 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
           return;
         }
         await this._pruefe(r);
+        const gespeichert = d.f.beleg || "";
+        this._belegeVerwerfen([...(d.hochgeladen || []), ...(d.abgenommen || [])].filter((x) => x !== gespeichert && x !== d.f.belegAlt));
         const t = r.tankung;
         let text = "Tankung gespeichert";
         if (t && istZahl(t.l100)) text += ` – ${zahl(t.l100, 1)}${NB}l/100${NB}km`;

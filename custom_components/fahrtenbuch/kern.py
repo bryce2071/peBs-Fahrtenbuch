@@ -468,6 +468,7 @@ class FahrtenbuchKern:
                     "stand": jetzt.strftime("%d.%m. %H:%M"),
                     "namen": self.namen,
                     "annahme_l100": self._annahme_l100(),
+                    "tankbelege_neu": self.tankbelege.anzahl_neu() if self.tankbelege is not None else 0,
                 },
             },
             "e_verbrauch": {
@@ -798,7 +799,11 @@ class FahrtenbuchKern:
         aus["namen"] = self.namen
         aus["annahme_l100"] = self._annahme_l100()
         aus["ladebelege"] = self.belege is not None
-        aus["tankbelege"] = {"paperless": self.tankbelege is not None and self.tankbelege.paperless() is not None}
+        tb = self.tankbelege
+        aus["tankbelege"] = {
+            "paperless": tb is not None and tb.paperless() is not None,
+            "vorschlaege": tb.vorschlaege() if tb is not None else [],
+        }
         return aus
 
     async def _tanken(self, d: dict[str, Any]) -> dict[str, Any]:
@@ -829,6 +834,7 @@ class FahrtenbuchKern:
             datum = str(d.get("datum") or "").strip()[:10] or logik._jetzt().strftime("%Y-%m-%d")
             datetime.date.fromisoformat(datum)
             alt = logik._finden("tankung", tid) if tid else None
+            beleg_vorher = str(alt.get("beleg") or "") if alt is not None else ""
             andere = [t for t in logik._DB["tankungen"] if alt is None or t.get("id") != alt.get("id")]
             if not _wahr(d.get("trotzdem", False)):
                 for t in andere:
@@ -882,6 +888,12 @@ class FahrtenbuchKern:
                 eintrag["id"] = neue_id
                 logik._DB["tankungen"].append(eintrag)
             await self._nach_aenderung()
+            if beleg is not None and beleg_vorher and beleg_vorher != beleg and self.tankbelege is not None:
+                # ersetzter oder abgenommener Beleg: nicht als Vorschlag anbieten
+                await self.tankbelege.abgenommen(beleg_vorher)
+            elif beleg and self.tankbelege is not None:
+                # weitere Belege desselben Paperless-Dokuments (doppelt hochgeladen) wegräumen
+                await self.tankbelege.aufraeumen()
         except Exception as err:  # noqa: BLE001
             return antwort_fehler("Tankung nicht gespeichert: " + str(err))
         t = [x for x in logik._tankungen_auswerten() if x["id"] == neue_id]
@@ -977,10 +989,14 @@ class FahrtenbuchKern:
         if schluessel is None:
             return antwort_fehler("Unbekannte Art: " + art)
         vorher = len(logik._DB[schluessel])
+        weg = [x for x in logik._DB[schluessel] if x.get("id") == eid]
         logik._DB[schluessel] = [x for x in logik._DB[schluessel] if x.get("id") != eid]
         if len(logik._DB[schluessel]) == vorher:
             return antwort_fehler("Eintrag nicht gefunden.")
         await self._nach_aenderung()
+        if art == "tankung" and self.tankbelege is not None:
+            for x in weg:
+                await self.tankbelege.abgenommen(str(x.get("beleg") or ""))
         return {"ok": True, "geloescht": eid}
 
     async def _einstellungen(self, d: dict[str, Any]) -> dict[str, Any]:

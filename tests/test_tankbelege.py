@@ -9,7 +9,7 @@ from typing import Any
 
 import ha_attrappe
 import pytest
-from conftest import datei_lesen, datei_schreiben, dienst, einrichten, leeres_buch
+from conftest import datei_lesen, datei_schreiben, dienst, einrichten, leeres_buch, zustand
 
 from custom_components.fahrtenbuch import tankbelege, tankbelege_ablauf
 
@@ -242,7 +242,7 @@ async def test_ohne_paperless_nur_gespeichert(hass: ha_attrappe.FakeHass) -> Non
     gespeichert = datei_lesen(hass, "tankbelege.json")["belege"][b["id"]]
     assert gespeichert["status"] == "lokal" and gespeichert["datei"].endswith(".jpg")
     liste = await dienst(hass, "liste")
-    assert liste["tankbelege"] == {"paperless": False}
+    assert liste["tankbelege"] == {"paperless": False, "vorschlaege": []}
 
 
 async def test_falsche_dateien_abgelehnt(hass: ha_attrappe.FakeHass) -> None:
@@ -275,7 +275,7 @@ async def test_paperless_liest_den_beleg(hass: ha_attrappe.FakeHass) -> None:
     assert aufgabe1["params"] == {"task_id": TASK} and aufgabe1["url"].endswith("/api/tasks/")
     assert dokument["url"] == "https://dm.beispiel.de/api/documents/412/"
     liste = await dienst(hass, "liste")
-    assert liste["tankbelege"] == {"paperless": True}
+    assert liste["tankbelege"]["paperless"] is True
 
 
 async def test_paperless_kennt_den_beleg_schon(hass: ha_attrappe.FakeHass) -> None:
@@ -360,17 +360,26 @@ async def test_beleg_an_tankung_und_wieder_ab(hass: ha_attrappe.FakeHass) -> Non
     assert unsinn["ok"] is False
 
 
-async def test_aufraeumen_nur_unbenutzte_alte_belege(hass: ha_attrappe.FakeHass) -> None:
+async def test_aufraeumen_verworfene_und_sehr_alte_belege(hass: ha_attrappe.FakeHass) -> None:
     tb = await starten(hass, paperless=False)
-    alt_frei = (await tb.hochladen(JPEG, "image/jpeg", "", ""))["beleg"]["id"]
-    alt_benutzt = (await tb.hochladen(JPEG, "image/jpeg", "", ""))["beleg"]["id"]
-    await dienst(hass, "tanken", datum="2026-11-22", km=50000, liter=16.81, beleg=alt_benutzt)
-    pfad_frei = tb.datei(alt_frei)[0]
-    ha_attrappe.UHR.vor(hours=49)
-    neu = (await tb.hochladen(JPEG, "image/jpeg", "", ""))["beleg"]["id"]
-    assert tb.stand(alt_frei) is None and not os.path.exists(pfad_frei)
-    assert tb.stand(alt_benutzt) is not None and tb.stand(neu) is not None
-    assert alt_frei not in datei_lesen(hass, "tankbelege.json")["belege"]
+    frei = (await tb.hochladen(JPEG, "image/jpeg", "", ""))["beleg"]["id"]
+    benutzt = (await tb.hochladen(JPEG, "image/jpeg", "", ""))["beleg"]["id"]
+    weg = (await tb.hochladen(JPEG, "image/jpeg", "", ""))["beleg"]["id"]
+    await dienst(hass, "tanken", datum="2026-11-22", km=50000, liter=16.81, beleg=benutzt)
+    pfad_weg = tb.datei(weg)[0]
+    erg = await dienst(hass, "tankbelege_verwerfen", id=f"{weg},{benutzt}")
+    # nur Belege ohne Tankung lassen sich verwerfen
+    assert erg["verworfen"] == [weg]
+    assert tb.stand(weg) is None and not os.path.exists(pfad_frei := pfad_weg)
+    assert weg not in datei_lesen(hass, "tankbelege.json")["belege"] and not os.path.exists(pfad_frei)
+    ha_attrappe.UHR.vor(days=2)
+    await tb.hochladen(JPEG, "image/jpeg", "", "")
+    # ohne Tankung bleibt ein Beleg als Vorschlag erhalten …
+    assert tb.stand(frei) is not None and tb.stand(benutzt) is not None
+    ha_attrappe.UHR.vor(days=59)
+    await tb.hochladen(JPEG, "image/jpeg", "", "")
+    # … aber höchstens 60 Tage
+    assert tb.stand(frei) is None and tb.stand(benutzt) is not None
 
 
 # ---------------------------------------------------------------- HTTP-Schnittstelle
@@ -444,3 +453,160 @@ def test_jetzt_heute_passt_zum_test() -> None:
     # die Uhr der Tests steht auf dem 23.11.2026
     assert ha_attrappe.UHR.now().date() == HEUTE
     assert HEUTE - timedelta(days=1) == date(2026, 11, 22)
+
+
+# ---------------------------------------------------------------- Neue Tankbelege in Paperless finden
+
+E_BELEG = BONS["shell_app_mit_rabatt"][0]
+PDF = b"%PDF-1.7\n" + b"0" * 64
+
+
+def dokumente(*docs: dict[str, Any]) -> tuple[int, str]:
+    return (200, json.dumps({"count": len(docs), "next": None, "results": list(docs)}))
+
+
+def dok(pid: int, titel: str, inhalt: str, created: str = "2026-11-21") -> dict[str, Any]:
+    return {"id": pid, "title": titel, "created": created, "added": "2026-11-21T14:00:00+01:00", "content": inhalt}
+
+
+async def test_neuer_beleg_aus_paperless_wird_vorgeschlagen(hass: ha_attrappe.FakeHass) -> None:
+    tb = await starten(hass)
+    await hass.spaeter_ausloesen()  # erste Suche nach dem Start, noch ohne Dokumente
+    ha_attrappe.SITZUNG.aufrufe.clear()
+    tb.suche["seit"] = ""
+    ha_attrappe.SITZUNG.antworten.extend(
+        [
+            dokumente(
+                dok(500, "e-receipt", E_BELEG),
+                dok(501, "Stromrechnung", "Abschlag 120,00 EUR"),
+                dok(502, "Tankbeleg Benziner 20.11.2026", BONS["aral"][0]),
+            ),
+            (200, PDF, {"Content-Type": "application/pdf"}),
+        ]
+    )
+    erg = await dienst(hass, "tankbelege_suchen")
+    assert erg["ok"] is True and erg["vorgeschlagen"] == 1 and erg["angehaengt"] == 0 and erg["tage"] == 14
+    assert [e["aktion"] for e in erg["ergebnis"]] == ["als Tankung vorgeschlagen", "kein Tankbeleg", "selbst hochgeladen"]
+    liste_aufruf, download = ha_attrappe.SITZUNG.aufrufe
+    assert liste_aufruf["params"]["added__gt"].startswith("2026-11-09") and liste_aufruf["params"]["ordering"] == "added"
+    assert download["url"] == "https://dm.beispiel.de/api/documents/500/download/"
+    v = (await dienst(hass, "liste"))["tankbelege"]["vorschlaege"]
+    assert len(v) == 1 and v[0]["quelle"] == "paperless" and v[0]["typ"] == "application/pdf"
+    assert v[0]["datum"] == "2026-11-21" and v[0]["werte"]["betrag"] == 64.23 and v[0]["paperless_id"] == 500
+    assert zustand(hass).attributes["tankbelege_neu"] == 1
+    with open(tb.datei(v[0]["id"])[0], "rb") as datei:
+        assert datei.read() == PDF
+    # Eintragen: Tankung mit dem Beleg speichern → kein Vorschlag mehr
+    neu = await dienst(hass, "tanken", datum="2026-11-21", km=50000, liter=38.26, preis_l=1.699, betrag=64.23,
+                       beleg=v[0]["id"])
+    assert neu["ok"] is True
+    assert (await dienst(hass, "liste"))["tankbelege"]["vorschlaege"] == []
+    assert zustand(hass).attributes["tankbelege_neu"] == 0
+    # Nächste Suche: nur noch 3 Tage zurück, nichts doppelt
+    ha_attrappe.SITZUNG.aufrufe.clear()
+    ha_attrappe.SITZUNG.antworten.append(dokumente(dok(500, "e-receipt", E_BELEG), dok(501, "Stromrechnung", "x")))
+    erg = await dienst(hass, "tankbelege_suchen")
+    assert erg["tage"] == 3 and erg["vorgeschlagen"] == 0
+    assert [e["aktion"] for e in erg["ergebnis"]] == ["schon im Fahrtenbuch", "schon geprüft"]
+    assert len(ha_attrappe.SITZUNG.aufrufe) == 1
+
+
+async def test_beleg_aus_paperless_an_vorhandene_tankung(hass: ha_attrappe.FakeHass) -> None:
+    tb = await starten(hass)
+    await dienst(hass, "tanken", datum="2026-11-22", km=50000, liter=38.26, preis_l=1.699, betrag=65.0)
+    await dienst(hass, "tanken", datum="2026-11-21", km=49000, liter=38.26, preis_l=1.7, betrag=65.04)
+    version = zustand(hass).attributes["version"]
+    ha_attrappe.SITZUNG.antworten.extend(
+        [dokumente(dok(500, "e-receipt", E_BELEG)), (200, PDF, {"Content-Type": "application/pdf"})]
+    )
+    erg = await tb.suchen()
+    assert erg["angehaengt"] == 1 and erg["ergebnis"][0]["aktion"] == "an die Tankung vom 21.11.2026 gehängt"
+    tankungen = {t["datum"]: t for t in datei_lesen(hass)["tankungen"]}
+    assert tankungen["2026-11-21"]["beleg"] and "beleg" not in tankungen["2026-11-22"]
+    # Werte der Tankung bleiben, wie sie sind
+    assert tankungen["2026-11-21"]["eur"] == 65.04
+    assert zustand(hass).attributes["version"] > version and zustand(hass).attributes["tankbelege_neu"] == 0
+    # Hat die Tankung schon einen Beleg, kommt kein zweiter dazu
+    ha_attrappe.SITZUNG.antworten.append(dokumente(dok(600, "e-receipt", E_BELEG)))
+    erg = await tb.suchen()
+    assert erg["ergebnis"][0]["aktion"] == "Tankung vom 21.11.2026 hat schon einen Beleg"
+
+
+async def test_probelauf_aendert_nichts(hass: ha_attrappe.FakeHass) -> None:
+    tb = await starten(hass)
+    await dienst(hass, "tanken", datum="2026-11-21", km=49000, liter=38.26, preis_l=1.7)
+    ha_attrappe.SITZUNG.antworten.append(
+        dokumente(dok(500, "e-receipt", E_BELEG), dok(700, "Beleg", BONS["jet"][0], created="2026-11-20"))
+    )
+    erg = await dienst(hass, "tankbelege_suchen", probelauf=True, tage=10)
+    assert erg["probelauf"] is True and erg["tage"] == 10
+    assert [e["aktion"] for e in erg["ergebnis"]] == ["an die Tankung vom 21.11.2026 hängen", "als Tankung vorschlagen"]
+    assert len(ha_attrappe.SITZUNG.aufrufe) == 1 and tb.suche == {"seit": "", "geprueft": []}
+    assert tb.vorschlaege() == [] and "beleg" not in datei_lesen(hass)["tankungen"][0]
+
+
+async def test_suche_ohne_zugang_oder_bei_fehlern(hass: ha_attrappe.FakeHass) -> None:
+    tb = await starten(hass, paperless=False)
+    assert "Paperless-ngx" in (await dienst(hass, "tankbelege_suchen"))["fehler"]
+    hass.config_entries.liste.append(PaperlessEintrag())
+    ha_attrappe.SITZUNG.antworten.append((401, "Invalid token"))
+    erg = await tb.suchen()
+    assert erg["ok"] is False and "Token" in erg["fehler"] and tb.suche["seit"] == ""
+    # Download gescheitert: nächstes Mal wieder versuchen
+    ha_attrappe.SITZUNG.antworten.extend([dokumente(dok(500, "e-receipt", E_BELEG)), (500, "kaputt")])
+    erg = await tb.suchen()
+    assert erg["ergebnis"][0]["aktion"].startswith("Download gescheitert") and 500 not in tb.suche["geprueft"]
+
+
+async def test_hochgeladener_beleg_ohne_tankung_wird_vorschlag(hass: ha_attrappe.FakeHass) -> None:
+    tb = await starten(hass)
+    paperless_antworten(inhalt=BONS["aral"][0])
+    bid = (await tb.hochladen(JPEG, "image/jpeg", "", "2026-11-22"))["beleg"]["id"]
+    await hass.warten()
+    # Solange die Maske vermutlich noch offen ist, kein Vorschlag
+    assert tb.vorschlaege() == []
+    ha_attrappe.UHR.vor(minutes=11)
+    v = tb.vorschlaege()
+    assert [x["id"] for x in v] == [bid] and v[0]["quelle"] == "upload" and v[0]["datum"] == "2026-11-22"
+    assert v[0]["werte"]["liter"] == 16.81
+    assert (await dienst(hass, "tankbelege_verwerfen", id=bid))["verworfen"] == [bid]
+    assert tb.vorschlaege() == [] and tb.stand(bid) is None
+
+
+async def test_beleg_ersetzen_oder_tankung_loeschen_verwirft_ihn(hass: ha_attrappe.FakeHass) -> None:
+    tb = await starten(hass, paperless=False)
+    erster = (await tb.hochladen(JPEG, "image/jpeg", "", ""))["beleg"]["id"]
+    zweiter = (await tb.hochladen(JPEG, "image/jpeg", "", ""))["beleg"]["id"]
+    neu = await dienst(hass, "tanken", datum="2026-11-22", km=50000, liter=16.81, beleg=erster)
+    await dienst(hass, "tanken", id=neu["id"], datum="2026-11-22", km=50000, liter=16.81, beleg=zweiter)
+    assert tb.stand(erster) is None and tb.stand(zweiter) is not None
+    await dienst(hass, "loeschen", art="tankung", id=neu["id"])
+    assert tb.stand(zweiter) is None
+    ha_attrappe.UHR.vor(minutes=11)
+    assert tb.vorschlaege() == []
+
+
+async def test_suche_laeuft_nach_dem_start_und_regelmaessig(hass: ha_attrappe.FakeHass) -> None:
+    await starten(hass)
+    assert any(getattr(a, "__name__", "") == "_suche_faellig" for _, a in hass.spaeter)
+    assert [i for i, a in hass.intervalle if getattr(a, "__name__", "") == "_suche_faellig"] == [timedelta(minutes=20)]
+    ha_attrappe.SITZUNG.antworten.append(dokumente())
+    await hass.spaeter_ausloesen()
+    assert ha_attrappe.SITZUNG.aufrufe[-1]["url"] == "https://dm.beispiel.de/api/documents/"
+
+
+async def test_doppelt_hochgeladener_beleg_nur_einmal_vorgeschlagen(hass: ha_attrappe.FakeHass) -> None:
+    tb = await starten(hass)
+    paperless_antworten(inhalt=BONS["aral"][0])
+    erster = (await tb.hochladen(JPEG, "image/jpeg", "", "2026-11-22"))["beleg"]["id"]
+    await hass.warten()
+    ha_attrappe.UHR.vor(minutes=1)
+    paperless_antworten(inhalt=BONS["aral"][0], doppelt=True)
+    # Paperless meldet beim zweiten Mal eine Dublette – hier Dokument 300 statt 412; gleiche Nummer erzwingen
+    zweiter = (await tb.hochladen(JPEG, "image/jpeg", "", "2026-11-22"))["beleg"]["id"]
+    await hass.warten()
+    tb.belege[zweiter]["paperless_id"] = tb.belege[erster]["paperless_id"]
+    ha_attrappe.UHR.vor(minutes=11)
+    assert [v["id"] for v in tb.vorschlaege()] == [zweiter]
+    await dienst(hass, "tanken", datum="2026-11-22", km=50000, liter=16.81, beleg=zweiter)
+    assert tb.vorschlaege() == [] and tb.stand(erster) is None

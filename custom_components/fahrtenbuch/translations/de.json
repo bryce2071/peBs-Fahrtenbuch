@@ -428,6 +428,30 @@
           "description": "Den erkannten Text der Belege mit ausgeben."
         }
       }
+    },
+    "tankbelege_suchen": {
+      "name": "Tankbelege suchen",
+      "description": "Liest neue Dokumente in Paperless-ngx: Tankbelege werden an die passende Tankung gehängt oder als Tankung vorgeschlagen.",
+      "fields": {
+        "probelauf": {
+          "name": "Probelauf",
+          "description": "Nur zeigen, was passieren würde."
+        },
+        "tage": {
+          "name": "Tage",
+          "description": "So viele Tage zurück (leer = 3, beim allerersten Mal 14)."
+        }
+      }
+    },
+    "tankbelege_verwerfen": {
+      "name": "Tankbeleg verwerfen",
+      "description": "Beleg ohne Tankung nicht mehr vorschlagen (in Paperless bleibt er).",
+      "fields": {
+        "id": {
+          "name": "Kennung",
+          "description": "Kennung des Belegs, mehrere mit Komma getrennt."
+        }
+      }
     }
   }
 }

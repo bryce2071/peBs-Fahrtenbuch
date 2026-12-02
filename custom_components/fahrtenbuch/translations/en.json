@@ -428,6 +428,30 @@
           "description": "Also return the recognised text of the receipts."
         }
       }
+    },
+    "tankbelege_suchen": {
+      "name": "Search fuel receipts",
+      "description": "Reads new documents in Paperless-ngx: fuel receipts are attached to the matching refueling or suggested as a new one.",
+      "fields": {
+        "probelauf": {
+          "name": "Dry run",
+          "description": "Only show what would happen."
+        },
+        "tage": {
+          "name": "Days",
+          "description": "This many days back (empty = 3, the very first time 14)."
+        }
+      }
+    },
+    "tankbelege_verwerfen": {
+      "name": "Discard fuel receipt",
+      "description": "Stop suggesting a receipt without refueling (it stays in Paperless).",
+      "fields": {
+        "id": {
+          "name": "ID",
+          "description": "ID of the receipt, several separated by commas."
+        }
+      }
     }
   }
 }

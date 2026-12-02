@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "fahrtenbuch"
 NAME = "Fahrtenbuch"
-VERSION = "1.3.1"
+VERSION = "1.4.0"
 REPO = "https://github.com/bryce2071/peBs-Fahrtenbuch"
 
 # Daten: <config>/fahrtenbuch/ (dieselben Dateien wie in der früheren Pyscript-Fassung)
@@ -20,12 +20,18 @@ TANKBELEGE_ORDNER = "belege"  # Fotos und PDFs der Tankbelege (nicht unter www/)
 # Tankbelege: Hochladen aus der Karte, Ablage und Texterkennung in Paperless-ngx (falls eingerichtet)
 TANKBELEG_URL = "/api/fahrtenbuch/beleg"
 TANKBELEG_MAX_BYTES = 15 * 1024 * 1024
-# Belege, die so lange an keiner Tankung hängen, werden gelöscht (in Paperless bleiben sie)
-TANKBELEG_AUFRAEUMEN_H = 48
 PAPERLESS_DOMAIN = "paperless_ngx"
 PAPERLESS_ABSTAND_S = 3.0  # so oft nachsehen, ob Paperless fertig ist
 PAPERLESS_WARTEN_S = 300  # so lange höchstens auf Paperless warten
 PAPERLESS_SUCHE = "super OR diesel OR liter OR tankstelle OR zapfsäule"  # tankbelege_erkunden ohne Suche
+# Neue Tankbelege in Paperless finden (z. B. E-Belege der Tankstellen-App) und als Tankung vorschlagen
+TANKBELEG_SUCHE_START_S = 120  # erste Suche nach dem Start
+TANKBELEG_SUCHE_MIN = 20  # danach so oft
+TANKBELEG_SUCHE_TAGE_ERST = 14  # allererste Suche: so viele Tage zurück, danach 3
+TANKBELEG_SUCHE_TAGE = 3
+TANKBELEG_VORSCHLAG_TAGE = 60  # so lange bleibt ein Beleg ohne Tankung als Vorschlag
+TANKBELEG_UPLOAD_VORSCHLAG_MIN = 10  # hochgeladener Beleg ohne gespeicherte Tankung: ab dann Vorschlag
+TANKBELEG_GEPRUEFT_MAX = 500  # so viele geprüfte Paperless-Dokumente merken
 
 # Anzeige
 SENSOR = "sensor.fahrtenbuch"
@@ -112,6 +118,8 @@ DIENSTE = (
     "ladebelege_uebernehmen",
     "ladebelege_erkunden",
     "tankbelege_erkunden",
+    "tankbelege_suchen",
+    "tankbelege_verwerfen",
 )
 NUR_ANTWORT = ("status", "ladebelege_erkunden", "tankbelege_erkunden")
 

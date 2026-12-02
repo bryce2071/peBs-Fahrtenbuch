@@ -219,3 +219,23 @@ tankbelege_erkunden:
     mit_text:
       selector:
         boolean:
+
+tankbelege_suchen:
+  fields:
+    probelauf:
+      selector:
+        boolean:
+    tage:
+      example: 3
+      selector:
+        number:
+          min: 1
+          max: 60
+          mode: box
+
+tankbelege_verwerfen:
+  fields:
+    id:
+      required: true
+      selector:
+        text:

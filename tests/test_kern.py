@@ -367,7 +367,7 @@ async def test_neustart_waehrend_einer_fahrt_schliesst_sie_gleich(hass: ha_attra
     hass.states.setzen(UPD, ha_attrappe.UHR.utcnow().isoformat())
     hass.config_entries.liste.clear()
     await einrichten(hass)
-    assert len(hass.spaeter) == 1
+    assert len([1 for _, aktion in hass.spaeter if getattr(aktion, "__name__", "") == "_mg_faellig"]) == 1
     await hass.spaeter_ausloesen()
     buch = datei_lesen(hass)
     assert len(buch["fahrten"]) == 1 and buch["fahrten"][0]["odo1"] == 10041
@@ -376,7 +376,7 @@ async def test_neustart_waehrend_einer_fahrt_schliesst_sie_gleich(hass: ha_attra
     await hass.config_entries.liste[0].entladen()
     hass.config_entries.liste.clear()
     await einrichten(hass)
-    assert hass.spaeter == []
+    assert [aktion.__name__ for _, aktion in hass.spaeter] == ["_suche_faellig"]
 
 
 async def test_neustart_mit_abgesteckter_wallbox_beendet_die_ladung(hass: ha_attrappe.FakeHass) -> None:

@@ -153,12 +153,17 @@ class HomeAssistantView:
 
 
 class Antwort:
-    def __init__(self, status: int, text: str) -> None:
+    def __init__(self, status: int, text: str | bytes, headers: dict[str, str] | None = None) -> None:
         self.status = status
-        self._text = text
+        self._inhalt = text if isinstance(text, bytes) else str(text).encode("utf-8")
+        self._text = text.decode("utf-8", "replace") if isinstance(text, bytes) else text
+        self.headers = dict(headers or {"Content-Type": "application/json"})
 
     async def text(self, errors: str = "strict") -> str:
         return self._text
+
+    async def read(self) -> bytes:
+        return self._inhalt
 
     async def json(self, content_type: Any = None) -> Any:
         import json  # noqa: PLC0415
@@ -391,6 +396,7 @@ class FakeHass:
         self.aufgaben: list[asyncio.Task[Any]] = []
         self.bus = Bus()
         self.beobachter: dict[str, list[Callable[[Event], Any]]] = {}
+        self.intervalle: list[tuple[Any, Callable[..., Any]]] = []
         self.gestartet = True
 
     def zustand_aendern(self, entity_id: str, wert: Any, attribute: dict[str, Any] | None = None) -> None:
@@ -509,6 +515,12 @@ class RestoreDaten:
 
 def restore_daten(hass: Any) -> RestoreDaten:
     return RestoreDaten()
+
+
+def async_track_time_interval(hass: FakeHass, aktion: Callable[..., Any], intervall: Any) -> Callable[[], None]:
+    eintrag = (intervall, aktion)
+    hass.intervalle.append(eintrag)
+    return lambda: hass.intervalle.remove(eintrag)
 
 
 def async_call_later(hass: FakeHass, verzoegerung: float, aktion: Callable[..., Any]) -> Callable[[], None]:
@@ -799,6 +811,7 @@ def installieren() -> None:
     _modul(
         "homeassistant.helpers.event",
         async_call_later=async_call_later,
+        async_track_time_interval=async_track_time_interval,
         async_track_time_change=async_track_time_change,
         async_track_state_change_event=async_track_state_change_event,
     )

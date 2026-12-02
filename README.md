@@ -32,6 +32,11 @@ invoices in Gmail. German user interface.*
   Liter, €/l und Betrag (nach Rabatten wie ClubSmart der bezahlte Betrag) – bei neuen Tankungen auch Datum und
   Tankstelle – und trägt sie in die Maske ein. Gespeicherte
   Tankungen ändert es nie selbst; beim Bearbeiten gibt es dafür „Werte übernehmen“.
+- **Tankbelege aus Paperless:** Neue Dokumente in Paperless (z. B. die E-Belege der Tankstellen-App, die per Mail in
+  Paperless landen) liest das Fahrtenbuch alle 20 Minuten. Passt ein Beleg zu einer Tankung ohne Beleg (±1 Tag, gleiche
+  Liter), wird er dort angehängt; sonst steht er im Tab „Tanken“ als **Vorschlag** – antippen, km-Stand eintragen,
+  speichern. Auch ein hochgeladener Beleg, dessen Tankung nicht gespeichert wurde, erscheint dort. Vorschläge lassen
+  sich verwerfen (in Paperless bleiben sie).
 - **Laderechnungen (optional):** Für Ladungen unterwegs ohne Preis sucht das Fahrtenbuch in Gmail nach
   Laderechnungen (EnBW mobility+, Chargemap, Einzelbelege z. B. von Ladecloud) und trägt eindeutige Beträge selbst
   ein; unsichere Treffer erscheinen als Vorschlag.
@@ -94,8 +99,9 @@ Alles lässt sich später unter **Fahrtenbuch → Konfigurieren** ändern.
 
 `fahrtenbuch.liste`, `tanken`, `aendern`, `ort_benennen`, `loeschen`, `einstellungen`, `nachtragen`,
 `neu_aufbauen`, `status` sowie `ladebelege_suchen` (mit Probelauf), `ladebelege_uebernehmen` und
-`ladebelege_erkunden` (zeigt erkannte Rechnungen, ändert nichts) und `tankbelege_erkunden` (sucht Belege in
-Paperless und zeigt, was erkannt würde; ändert nichts). Beschreibungen stehen unter
+`ladebelege_erkunden` (zeigt erkannte Rechnungen, ändert nichts), `tankbelege_erkunden` (sucht Belege in
+Paperless und zeigt, was erkannt würde; ändert nichts), `tankbelege_suchen` (neue Tankbelege jetzt suchen, mit
+Probelauf) und `tankbelege_verwerfen`. Beschreibungen stehen unter
 **Entwicklerwerkzeuge → Aktionen**.
 
 ## Daten und Datenschutz
@@ -110,8 +116,8 @@ Paperless und zeigt, was erkannt würde; ändert nichts). Beschreibungen stehen 
   nirgends aus. Gelesene Rechnungen merkt es sich in `/config/fahrtenbuch/ladebelege.json`.
 - **Tankbelege** liegen unter `/config/fahrtenbuch/belege/` (nicht unter `www/`) und sind nur angemeldet abrufbar
   (`/api/fahrtenbuch/beleg/…`); ihr Stand steht in `tankbelege.json`. Zu Paperless gehen sie mit dem Zugang der
-  Integration Paperless-ngx, den das Fahrtenbuch weder speichert noch ausgibt. Belege, die zwei Tage an keiner
-  Tankung hängen (gelöscht, ersetzt, Maske abgebrochen), werden gelöscht – in Paperless bleiben sie.
+  Integration Paperless-ngx, den das Fahrtenbuch weder speichert noch ausgibt. Verworfene, ersetzte oder mit ihrer
+  Tankung gelöschte Belege und Vorschläge, die 60 Tage liegen bleiben, werden gelöscht – in Paperless bleiben sie.
 
 ## Umstieg von der Pyscript-Fassung
 
