@@ -261,20 +261,34 @@ class Tankbelege:
         """Belege, die an einer Tankung hängen."""
         return {str(t.get("beleg")) for t in logik._DB.get("tankungen") or [] if t.get("beleg")}
 
+    @staticmethod
+    def _merkmale(b: dict[str, Any]) -> set[tuple[Any, ...]]:
+        """Woran derselbe Beleg zu erkennen ist: Paperless-Dokument oder Datum, Liter und Betrag."""
+        aus: set[tuple[Any, ...]] = set()
+        if b.get("paperless_id"):
+            aus.add(("p", b["paperless_id"]))
+        w = b.get("werte") or {}
+        if w.get("liter") and w.get("betrag"):
+            tag = str(w.get("datum") or b.get("datum") or "")
+            aus.add(("w", tag, round(float(w["liter"]), 2), round(float(w["betrag"]), 2)))
+        return aus
+
     def _doppelt(self, benutzt: set[str]) -> set[str]:
-        """Belege ohne Tankung, deren Paperless-Dokument schon an einer Tankung hängt oder als neuerer Beleg da ist
-        (z. B. dasselbe Foto zweimal hochgeladen – Paperless erkennt es als Dublette)."""
-        an_tankung = {b.get("paperless_id") for bid, b in self.belege.items() if bid in benutzt and b.get("paperless_id")}
-        neuester: dict[Any, str] = {}
+        """Belege ohne Tankung, die es schon an einer Tankung oder als neueren Beleg gibt – z. B. derselbe Beleg
+        mehrmals hochgeladen (Paperless legt dann jedes Mal ein eigenes Dokument an)."""
+        bekannt: set[tuple[Any, ...]] = set()
+        for bid in benutzt:
+            if bid in self.belege:
+                bekannt |= self._merkmale(self.belege[bid])
         doppelt = set()
         for bid in sorted(self.belege, key=lambda x: str(self.belege[x].get("erstellt") or ""), reverse=True):
-            pid = self.belege[bid].get("paperless_id")
-            if bid in benutzt or not pid:
+            if bid in benutzt:
                 continue
-            if pid in an_tankung or pid in neuester:
+            merkmale = self._merkmale(self.belege[bid])
+            if merkmale & bekannt:
                 doppelt.add(bid)
             else:
-                neuester[pid] = bid
+                bekannt |= merkmale
         return doppelt
 
     async def _aufraeumen(self, speichern: bool = True) -> int:

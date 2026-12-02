@@ -605,8 +605,9 @@ async def test_doppelt_hochgeladener_beleg_nur_einmal_vorgeschlagen(hass: ha_att
     # Paperless meldet beim zweiten Mal eine Dublette – hier Dokument 300 statt 412; gleiche Nummer erzwingen
     zweiter = (await tb.hochladen(JPEG, "image/jpeg", "", "2026-11-22"))["beleg"]["id"]
     await hass.warten()
-    tb.belege[zweiter]["paperless_id"] = tb.belege[erster]["paperless_id"]
+    assert tb.belege[zweiter]["paperless_id"] != tb.belege[erster]["paperless_id"]
     ha_attrappe.UHR.vor(minutes=11)
+    # gleiche Werte (Tag, Liter, Betrag) → nur der neueste wird vorgeschlagen
     assert [v["id"] for v in tb.vorschlaege()] == [zweiter]
     await dienst(hass, "tanken", datum="2026-11-22", km=50000, liter=16.81, beleg=zweiter)
     assert tb.vorschlaege() == [] and tb.stand(erster) is None
