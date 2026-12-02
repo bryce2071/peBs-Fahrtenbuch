@@ -7,7 +7,8 @@
  * - Laden (E-Auto): Ort, Akku vorher → nachher, kWh (Wallbox gemessen oder geschätzt), Sonnenanteil, Kosten,
  *   Verbrauch seit der letzten Ladung; kWh und Preis eintragen, Preis für den Ort merken
  * - Tanken (Verbrenner): „+ Tanken“ mit Datum, km-Stand, Litern, €/l (Vorschlag: aktueller Benzinpreis) und Betrag;
- *   Verbrauch nach der Volltank-Methode
+ *   Verbrauch nach der Volltank-Methode. Beleg: Foto aufnehmen oder Bild/PDF wählen – mit Paperless-ngx wird er dort
+ *   abgelegt und Liter, €/l, Betrag (bei neuen Tankungen auch Datum und Tankstelle) in die Maske übernommen
  * - Übersicht: Monat und gesamt, Vergleich E-Auto ↔ Verbrenner (ohne Tankungen mit dem angenommenen Verbrauch)
  * - Summen: geladene kWh und bezahlte € je Tag (Monat oben), Monat (dessen Jahr) oder Jahr – nach Ort
  *   (kostenloser Ladeort, Zuhause, Auswärts) oder nach Kosten (kostenlos, kostengünstig, teuer); Diagramm und Tabelle
@@ -21,7 +22,8 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.2.1";
+const FBK_VERSION = "1.3.0";
+const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WT_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
 const MONATE = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August", "September", "Oktober", "November", "Dezember"];
@@ -268,8 +270,113 @@ export function tankDaten(f) {
   } else if (p > 0) {
     daten.preis_l = p;
   }
+  // Beleg nur, wenn er sich geändert hat ("" = abnehmen)
+  if ((f.beleg || "") !== (f.belegAlt || "")) daten.beleg = f.beleg || "";
   if (f.id) daten.id = f.id;
   return { daten };
+}
+
+// ---------- Tankbeleg ----------
+
+// Werte vom Beleg in Worten: „16,81 l · 1,969 €/l · 33,10 €“
+export function belegWerteText(w) {
+  if (!w) return "";
+  const teile = [];
+  if (istZahl(w.liter)) teile.push(`${zahl(w.liter, 2)}${NB}l`);
+  if (istZahl(w.preis_l)) teile.push(`${zahl(w.preis_l, 3)}${NB}€/l`);
+  if (istZahl(w.betrag)) teile.push(eur(w.betrag));
+  return teile.join(" · ");
+}
+
+// Weichen die Werte vom Beleg von der Maske ab?
+export function belegWeichtAb(f, w) {
+  if (!w) return false;
+  const paare = [["liter", "liter", 0.005], ["preis_l", "preis", 0.0005], ["betrag", "betrag", 0.005]];
+  return paare.some(([wk, fk, tol]) => {
+    if (!istZahl(w[wk])) return false;
+    const x = zahlLesen(f[fk]);
+    return !(x !== null && Math.abs(x - Number(w[wk])) <= tol);
+  });
+}
+
+// Werte vom Beleg in die Maske. Ohne „alles“ nur in leere Felder (bei neuen Tankungen auch in den vorgeschlagenen
+// Preis, das Datum – höchstens 14 Tage daneben – und die leere Notiz); „alles“ = Knopf „Werte übernehmen“.
+// Gibt die geänderten Felder zurück.
+export function belegWerteEintragen(f, w, alles = false, neu = true) {
+  const geaendert = [];
+  if (!w) return geaendert;
+  const leer = (k) => !String(f[k] ?? "").trim();
+  const setze = (k, v) => {
+    if (f[k] !== v) {
+      f[k] = v;
+      geaendert.push(k);
+    }
+  };
+  if (istZahl(w.liter) && (alles || leer("liter"))) setze("liter", feldWert(w.liter));
+  if (istZahl(w.preis_l) && (alles || leer("preis") || (neu && !f.preisGetippt))) {
+    setze("preis", feldWert(w.preis_l));
+    f.preisGetippt = true;
+  }
+  if (istZahl(w.betrag) && (alles || leer("betrag"))) {
+    setze("betrag", feldWert(w.betrag));
+    f.betragGetippt = true;
+  }
+  const dt = String(w.datum || "");
+  if (neu && !f.datumGetippt && /^\d{4}-\d{2}-\d{2}$/.test(dt) && /^\d{4}-\d{2}-\d{2}$/.test(String(f.datum || ""))) {
+    if (Math.abs(dParse(dt) - dParse(f.datum)) <= 14 * 86400000) setze("datum", dt);
+  }
+  if (w.tankstelle && leer("notiz")) setze("notiz", String(w.tankstelle));
+  return geaendert;
+}
+
+export function belegStatusText(b, neu, eingetragen) {
+  if (!b) return "";
+  const w = b.werte || {};
+  const werte = belegWerteText(w);
+  if (b.status === "laden") return "Beleg wird geladen …";
+  if (b.status === "senden") return "Geht an Paperless …";
+  if (b.status === "lesen") return `Paperless liest den Beleg …${neu ? " Du kannst schon speichern." : ""}`;
+  if (b.status === "fertig") {
+    if (!werte) return "In Paperless abgelegt – Liter und Preis waren nicht lesbar, bitte selbst eintragen.";
+    return `Vom Beleg${w.sicher ? "" : " (unsicher)"}: ${werte}${eingetragen ? " – eingetragen, bitte prüfen." : ""}`;
+  }
+  if (b.status === "fehler") return `${b.fehler || "Paperless hat den Beleg nicht gelesen."} Der Beleg bleibt trotzdem an der Tankung.`;
+  return neu ? "Wird mit der Tankung gespeichert." : "An der Tankung gespeichert.";
+}
+
+function dateiKnopf(name, text, ic, aus) {
+  const kamera = name === "kamera";
+  return `<label class="btn klein datei${aus ? " aus" : ""}">${icon(ic)}<span>${esc(text)}</span><input type="file" data-datei="${name}" accept="${kamera ? "image/*" : "image/*,application/pdf"}"${kamera ? ' capture="environment"' : ""}${aus ? " disabled" : ""}></label>`;
+}
+
+// Inhalt des Bereichs „Beleg“ in der Tanken-Maske (wird beim Hochladen und Lesen allein neu gezeichnet)
+export function belegInnenHtml(d, m) {
+  const b = d.beleg;
+  const pl = !!(m && m.daten && m.daten.tankbelege && m.daten.tankbelege.paperless);
+  const fehler = d.belegFehler ? `<div class="fehler">${esc(d.belegFehler)}</div>` : "";
+  if (d.belegLaedt) return `<div class="beleg-text">${icon("mdi:loading", "dreht")}<span>Beleg wird hochgeladen …</span></div>`;
+  if (!b) {
+    return `<div class="beleg-knoepfe">${dateiKnopf("kamera", "Foto vom Beleg", "mdi:camera", d.busy)}${dateiKnopf("datei", "Bild oder PDF", "mdi:paperclip", d.busy)}</div>
+<small class="beleg-erkl">${esc(pl ? "Der Beleg wird in Paperless abgelegt; Liter, Preis und Betrag kommen dann vom Beleg." : "Der Beleg wird an der Tankung gespeichert.")}</small>${fehler}`;
+  }
+  const neu = !d.e;
+  let bild;
+  if (b.typ === "application/pdf") {
+    bild = b.link
+      ? `<a class="beleg-bild pdf" href="${esc(b.link)}" target="_blank" rel="noopener">${icon("mdi:file-pdf-box")}<span>PDF</span></a>`
+      : `<div class="beleg-bild pdf">${icon("mdi:file-pdf-box")}<span>PDF</span></div>`;
+  } else if (b.vorschau) {
+    bild = `<img class="beleg-bild" src="${esc(b.vorschau)}" data-a="beleg-gross" alt="Tankbeleg" title="${d.belegGross ? "kleiner" : "größer"}">`;
+  } else {
+    bild = `<div class="beleg-bild">${icon(b.status === "laden" ? "mdi:loading" : "mdi:receipt-text-outline", b.status === "laden" ? "dreht" : "")}</div>`;
+  }
+  const arbeitet = ["laden", "senden", "lesen"].includes(b.status);
+  const text = `${arbeitet ? icon("mdi:loading", "dreht") : ""}<span>${esc(belegStatusText(b, neu, d.belegEingetragen))}</span>`;
+  let h = `<div class="beleg-zeile${d.belegGross ? " gross" : ""}">${bild}<div class="beleg-text">${text}</div></div><div class="beleg-knoepfe">`;
+  if (b.status === "fertig" && belegWeichtAb(d.f, b.werte)) h += knopf("beleg-uebernehmen", "Werte übernehmen", "haupt klein", d, "mdi:arrow-down-bold-box-outline");
+  h += dateiKnopf("datei", "Ersetzen", "mdi:swap-horizontal", d.busy) + knopf("beleg-weg", "Entfernen", "rot klein", d, "mdi:close");
+  if (b.paperless_link) h += `<a class="btn klein" href="${esc(b.paperless_link)}" target="_blank" rel="noopener">${icon("mdi:open-in-new")}Paperless</a>`;
+  return h + `</div>${fehler}`;
 }
 
 export function tankHinweis(f) {
@@ -281,8 +388,8 @@ export function tankHinweis(f) {
   return "";
 }
 
-function icon(name) {
-  return `<ha-icon icon="${name}"></ha-icon>`;
+function icon(name, cls) {
+  return `<ha-icon icon="${name}"${cls ? ` class="${cls}"` : ""}></ha-icon>`;
 }
 
 function offenIcon(t) {
@@ -416,7 +523,7 @@ export function tankungZeileHtml(t) {
   <div class="zt"><b>${esc(d.slice(8, 10))}.${esc(d.slice(5, 7))}.</b><span>${esc(d.slice(0, 4))}</span></div>
   <div class="zm">
     <div class="z1"><span class="weg">${esc(`${zahl(t.liter, 2)} l · ${zahl(t.preis_l, 3)}${NB}€/l`)}</span>${t.voll ? "" : `<span class="badge">Teil</span>`}</div>
-    <div class="z2"><span>${esc(z2.join(" · "))}</span>${t.notiz ? icon("mdi:note-text-outline") : ""}</div>
+    <div class="z2"><span>${esc(z2.join(" · "))}</span>${t.beleg ? icon("mdi:receipt-text-outline") : ""}${t.notiz ? icon("mdi:note-text-outline") : ""}</div>
     <div class="z3">${esc(z3)}</div>
   </div>
   <div class="zr">${esc(eur(t.eur))}</div>
@@ -966,6 +1073,7 @@ export function tankenDialogHtml(d, m) {
   const preisInfo = istZahl(m.daten && m.daten.einstellungen && m.daten.einstellungen.benzinpreis) ? `aktueller Benzinpreis: ${zahl(m.daten.einstellungen.benzinpreis, 3)}${NB}€/l` : "";
   let h = dKopf(neu ? `Tanken (${NAMEN.v})` : "Tankung bearbeiten", d);
   h += `<div class="inhalt">`;
+  h += `<div class="beleg" data-beleg>${belegInnenHtml(d, m)}</div>`;
   h += feld("Datum", eingabe("datum", x.datum, { type: "date", cls: "mittel" }));
   h += feld("km-Stand", `${eingabe("km", x.km, { mode: "numeric", ph: "z. B. 123456", cls: "mittel" })}<span>km</span>`);
   h += feld("Liter", `${eingabe("liter", x.liter, { mode: "decimal", ph: "z. B. 42,5", cls: "mittel" })}<span>l</span>`);
@@ -1222,7 +1330,54 @@ input::placeholder { color: var(--secondary-text-color); opacity: .75; }
 .btn[disabled], .icon[disabled] { opacity: .5; cursor: default; }
 .icon { border: 0; background: none; color: var(--secondary-text-color); padding: 6px; border-radius: 50%; cursor: pointer; display: inline-flex; }
 p { margin: 8px 0; line-height: 1.45; }
+a.btn { text-decoration: none; }
+.btn.klein { padding: 6px 12px; font-size: .92em; }
+.beleg { margin: 6px 0 12px; padding-bottom: 12px; border-bottom: 1px solid var(--divider-color, rgba(127,127,127,.3)); }
+.beleg-knoepfe { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 2px 0 4px; }
+.beleg-zeile + .beleg-knoepfe { margin-top: 8px; }
+.btn.datei { position: relative; overflow: hidden; }
+.btn.datei input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0; padding: 0; border: 0; margin: 0; }
+.btn.datei.aus { opacity: .5; }
+.beleg-erkl { display: block; color: var(--secondary-text-color); font-size: .8em; line-height: 1.35; margin-top: 2px; }
+.beleg-zeile { display: flex; gap: 10px; align-items: flex-start; }
+.beleg-zeile.gross { flex-direction: column; }
+.beleg-bild { width: 64px; height: 84px; object-fit: cover; border-radius: 6px; border: 1px solid var(--divider-color, rgba(127,127,127,.3)); flex: none; cursor: zoom-in; background: rgba(127,127,127,.09); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; color: var(--secondary-text-color); font-size: .8em; text-decoration: none; box-sizing: border-box; }
+.beleg-bild ha-icon { --mdc-icon-size: 26px; }
+.beleg-zeile.gross .beleg-bild { width: 100%; height: auto; object-fit: contain; cursor: zoom-out; }
+.beleg-bild.pdf { cursor: pointer; }
+.beleg-text { flex: 1; min-width: 0; display: flex; gap: 6px; align-items: flex-start; font-size: .9em; line-height: 1.4; padding-top: 2px; }
+.beleg-text ha-icon { --mdc-icon-size: 16px; flex: none; margin-top: 1px; color: var(--secondary-text-color); }
+.dreht { animation: dreh 1s linear infinite; }
+@keyframes dreh { to { transform: rotate(360deg); } }
 `;
+
+// Foto vor dem Hochladen verkleinern (längste Seite höchstens 2400 Pixel, JPEG) – reicht für die Texterkennung, spart
+// Zeit im Mobilfunk. Drehung laut Kamera wird dabei eingerechnet. PDFs und andere Dateien bleiben, wie sie sind.
+async function bildVerkleinern(datei, max = 2400, qualitaet = 0.85) {
+  if (!datei || !/^image\/(jpeg|png|webp)$/i.test(datei.type || "") || typeof createImageBitmap !== "function") return datei;
+  let bild;
+  try {
+    bild = await createImageBitmap(datei, { imageOrientation: "from-image" });
+  } catch (err) {
+    try {
+      bild = await createImageBitmap(datei);
+    } catch (err2) {
+      return datei;
+    }
+  }
+  const f = Math.min(1, max / Math.max(bild.width, bild.height));
+  if (f === 1 && datei.size < 2500000) {
+    if (bild.close) bild.close();
+    return datei;
+  }
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(bild.width * f));
+  c.height = Math.max(1, Math.round(bild.height * f));
+  c.getContext("2d").drawImage(bild, 0, 0, c.width, c.height);
+  if (bild.close) bild.close();
+  const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", qualitaet));
+  return blob ? new File([blob], "tankbeleg.jpg", { type: "image/jpeg" }) : datei;
+}
 
 // ---------- Karte ----------
 
@@ -1574,10 +1729,13 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       this._dlg = {
         art: "tanken", e: t, schritt: "form", busy: false, fehler: "", frage: "",
         f: t
-          ? { id: t.id, datum: t.datum, km: String(t.km_stand ?? ""), liter: feldWert(t.liter), preis: feldWert(t.preis_l), betrag: feldWert(t.eur), voll: !!t.voll, notiz: t.notiz || "", preisGetippt: false, betragGetippt: false }
-          : { id: "", datum: heuteIn(this._tz()), km: "", liter: "", preis: feldWert(bp), betrag: "", voll: true, notiz: "", preisGetippt: false, betragGetippt: false },
+          ? { id: t.id, datum: t.datum, km: String(t.km_stand ?? ""), liter: feldWert(t.liter), preis: feldWert(t.preis_l), betrag: feldWert(t.eur), voll: !!t.voll, notiz: t.notiz || "", preisGetippt: false, betragGetippt: false, beleg: t.beleg || "", belegAlt: t.beleg || "" }
+          : { id: "", datum: heuteIn(this._tz()), km: "", liter: "", preis: feldWert(bp), betrag: "", voll: true, notiz: "", preisGetippt: false, betragGetippt: false, beleg: "", belegAlt: "" },
+        beleg: t && t.beleg ? { id: t.beleg, status: "laden", typ: "", werte: {} } : null,
+        belegLaedt: false, belegFehler: "", belegGross: false, belegEingetragen: false, belegHochladen: null,
       };
       this._dialogZeigen();
+      if (this._dlg.beleg) this._belegLaden(this._dlg);
     }
 
     _dialogEinstellungen() {
@@ -1623,6 +1781,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
     }
 
     _dialogZu() {
+      if (this._dlg) this._belegFreigeben(this._dlg);
       if (this._dlgHost) {
         this._dlgHost.remove();
         this._dlgHost = null;
@@ -1633,6 +1792,11 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
     }
 
     _dlgFeld(e, geaendert) {
+      const wahl = e.composedPath().find((x) => x && x.dataset && x.dataset.datei);
+      if (wahl) {
+        if (geaendert && this._dlg) this._belegGewaehlt(wahl);
+        return;
+      }
       const el = e.composedPath().find((x) => x && x.dataset && (x.dataset.f || x.dataset.op));
       if (!el || !this._dlg) return;
       const d = this._dlg;
@@ -1645,6 +1809,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       f[k] = el.type === "checkbox" ? el.checked : el.value;
       if (!geaendert && k === "preis") f.preisGetippt = true;
       if (!geaendert && k === "betrag") f.betragGetippt = true;
+      if (k === "datum") f.datumGetippt = true;
       if (d.art === "tanken" && ["liter", "preis", "betrag"].includes(k)) {
         const h = this._dlgHost.shadowRoot.querySelector("[data-hinweis]");
         if (h) h.textContent = tankHinweis(f);
@@ -1682,6 +1847,183 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         this._dialogRender(false);
       } else if (a === "ort-loeschen-ja") this._ortLoeschen(v);
       else if (a === "nachtragen") this._nachtragen();
+      else if (a === "beleg-gross") {
+        d.belegGross = !d.belegGross;
+        this._belegAnzeigen(d);
+      } else if (a === "beleg-weg") {
+        this._belegFreigeben(d);
+        d.beleg = null;
+        d.f.beleg = "";
+        d.belegFehler = "";
+        d.belegGross = false;
+        this._belegAnzeigen(d);
+      } else if (a === "beleg-uebernehmen" && d.beleg) {
+        this._felderSetzen(d, belegWerteEintragen(d.f, d.beleg.werte, true, !d.e));
+        d.belegEingetragen = true;
+        this._belegAnzeigen(d);
+      }
+    }
+
+    // ---- Tankbeleg ----
+
+    _holen(pfad, init) {
+      if (typeof this._hass.fetchWithAuth === "function") return this._hass.fetchWithAuth(pfad, init);
+      const token = this._hass.auth && this._hass.auth.data && this._hass.auth.data.access_token;
+      return fetch(pfad, { ...(init || {}), headers: { ...((init && init.headers) || {}), Authorization: `Bearer ${token}` } });
+    }
+
+    async _belegStand(id) {
+      const r = await this._holen(`${BELEG_URL}/${encodeURIComponent(id)}/stand`);
+      let j = {};
+      try {
+        j = await r.json();
+      } catch (err) {
+        /* keine JSON-Antwort */
+      }
+      if (!r.ok || !j.ok) throw new Error(j.fehler || `HTTP ${r.status}`);
+      return j.beleg;
+    }
+
+    // Nur den Bereich „Beleg“ neu zeichnen – Eingaben (z. B. der km-Stand) behalten Fokus und Tastatur
+    _belegAnzeigen(d) {
+      if (this._dlg !== d || !this._dlgHost) return;
+      const el = this._dlgHost.shadowRoot.querySelector("[data-beleg]");
+      if (el) el.innerHTML = belegInnenHtml(d, this._modell());
+      else this._dialogRender(false);
+    }
+
+    // Vom Beleg übernommene Werte in die Eingabefelder schreiben
+    _felderSetzen(d, namen) {
+      const root = this._dlg === d && this._dlgHost && this._dlgHost.shadowRoot;
+      if (!root) return;
+      for (const k of namen) {
+        const el = root.querySelector(`[data-f="${k}"]`);
+        if (el) el.value = d.f[k];
+      }
+      const h = root.querySelector("[data-hinweis]");
+      if (h) h.textContent = tankHinweis(d.f);
+    }
+
+    _belegFreigeben(d) {
+      if (d && d.beleg && d.beleg.vorschau) {
+        try {
+          URL.revokeObjectURL(d.beleg.vorschau);
+        } catch (err) {
+          /* egal */
+        }
+        d.beleg.vorschau = "";
+      }
+    }
+
+    // Vorschau (Foto) bzw. Link (PDF) holen
+    async _belegBild(d, b) {
+      try {
+        if (b.typ === "application/pdf") {
+          const r = await this._hass.callWS({ type: "auth/sign_path", path: `${BELEG_URL}/${encodeURIComponent(b.id)}`, expires: 3600 });
+          if (this._dlg === d && d.beleg === b) b.link = r.path;
+        } else if (/^image\//.test(b.typ || "") && !b.vorschau) {
+          const r = await this._holen(`${BELEG_URL}/${encodeURIComponent(b.id)}`);
+          if (!r.ok) return;
+          const blob = await r.blob();
+          if (this._dlg === d && d.beleg === b) b.vorschau = URL.createObjectURL(blob);
+        }
+      } catch (err) {
+        /* ohne Vorschau weiter */
+      }
+      this._belegAnzeigen(d);
+    }
+
+    // Tankung mit Beleg geöffnet: Stand und Vorschau holen, ggf. weiter auf Paperless warten
+    async _belegLaden(d) {
+      const b = d.beleg;
+      try {
+        Object.assign(b, await this._belegStand(b.id));
+      } catch (err) {
+        if (this._dlg !== d || d.beleg !== b) return;
+        b.status = "fehler";
+        b.fehler = "Beleg nicht abrufbar: " + fehlerText(err) + ".";
+      }
+      if (this._dlg !== d || d.beleg !== b) return;
+      this._belegAnzeigen(d);
+      if (b.status !== "fehler" || b.typ) this._belegBild(d, b);
+      if (["senden", "lesen"].includes(b.status)) this._belegVerfolgen(d);
+    }
+
+    _belegGewaehlt(el) {
+      const d = this._dlg;
+      const datei = el.files && el.files[0];
+      if (!d || !datei || d.belegLaedt) return;
+      d.belegLaedt = true;
+      d.belegFehler = "";
+      this._belegAnzeigen(d);
+      d.belegHochladen = (async () => {
+        let b = null;
+        try {
+          const klein = await bildVerkleinern(datei);
+          const fd = new FormData();
+          fd.append("datei", klein, klein.name || datei.name || "tankbeleg");
+          fd.append("datum", String(d.f.datum || ""));
+          const r = await this._holen(BELEG_URL, { method: "POST", body: fd });
+          let j = {};
+          try {
+            j = await r.json();
+          } catch (err) {
+            /* keine JSON-Antwort */
+          }
+          if (!r.ok || !j.ok || !j.beleg) throw new Error(j.fehler || `HTTP ${r.status}`);
+          b = { ...j.beleg, vorschau: /^image\//.test(klein.type || "") ? URL.createObjectURL(klein) : "" };
+        } catch (err) {
+          d.belegFehler = "Beleg nicht hochgeladen: " + fehlerText(err);
+        }
+        d.belegLaedt = false;
+        d.belegHochladen = null;
+        if (this._dlg !== d) {
+          if (b && b.vorschau) URL.revokeObjectURL(b.vorschau);
+          return;
+        }
+        if (b) {
+          this._belegFreigeben(d);
+          d.beleg = b;
+          d.f.beleg = b.id;
+          d.belegGross = false;
+          d.belegEingetragen = false;
+        }
+        this._belegAnzeigen(d);
+        if (b && b.typ === "application/pdf") this._belegBild(d, b);
+        if (b && ["senden", "lesen"].includes(b.status)) this._belegVerfolgen(d);
+      })();
+    }
+
+    // Auf Paperless warten (höchstens 6 Minuten, solange die Maske offen ist); fertig → Werte in die Maske
+    async _belegVerfolgen(d) {
+      const b = d.beleg;
+      if (!b || b.verfolgt) return;
+      b.verfolgt = true;
+      const bis = Date.now() + 6 * 60 * 1000;
+      let vorher = b.status;
+      while (this._dlg === d && d.beleg === b && ["senden", "lesen"].includes(b.status) && Date.now() < bis) {
+        await new Promise((ok) => setTimeout(ok, 2500));
+        if (this._dlg !== d || d.beleg !== b) return;
+        try {
+          Object.assign(b, await this._belegStand(b.id));
+        } catch (err) {
+          /* nächster Versuch */
+        }
+        if (b.status !== vorher) {
+          vorher = b.status;
+          if (b.status !== "fertig") this._belegAnzeigen(d);
+        }
+      }
+      b.verfolgt = false;
+      if (this._dlg !== d || d.beleg !== b) return;
+      if (b.status === "fertig") {
+        const geaendert = belegWerteEintragen(d.f, b.werte, false, !d.e);
+        if (geaendert.length) {
+          d.belegEingetragen = true;
+          this._felderSetzen(d, geaendert);
+        }
+      }
+      this._belegAnzeigen(d);
     }
 
     _beschaeftigt(an) {
@@ -1776,6 +2118,13 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
 
     async _tankenSpeichern(trotzdem) {
       const d = this._dlg;
+      if (d.belegHochladen) {
+        // erst den Beleg fertig hochladen, damit er mit der Tankung gespeichert wird
+        this._beschaeftigt(true);
+        await d.belegHochladen;
+        if (this._dlg !== d) return;
+        d.busy = false;
+      }
       const erg = tankDaten(d.f);
       if (erg.fehler) return this._dlgFehler(erg.fehler);
       if (trotzdem) erg.daten.trotzdem = true;
@@ -1873,8 +2222,8 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
   window.customCards = window.customCards || [];
   window.customCards.push({
     type: "fahrtenbuch-karte",
-    name: "Fahrtenbuch",
-    description: "Fahrtenbuch mit Verbrauch: Fahrten und Ladungen des E-Autos automatisch, Tankungen des Verbrenners von Hand, Kostenvergleich.",
+    name: "peBs Fahrtenbuch",
+    description: "Fahrtenbuch mit Verbrauch: Fahrten und Ladungen des E-Autos automatisch, Tankungen des Verbrenners von Hand (mit Beleg), Kostenvergleich.",
     preview: false,
   });
   console.info(`%c FAHRTENBUCH-KARTE %c ${FBK_VERSION} `, "background:#2a78d6;color:#fff", "background:#ddd;color:#000");

@@ -59,6 +59,9 @@ tanken:
     trotzdem:
       selector:
         boolean:
+    beleg:
+      selector:
+        text:
 
 aendern:
   fields:
@@ -200,3 +203,19 @@ ladebelege_erkunden:
         number:
           min: 1
           max: 25
+
+tankbelege_erkunden:
+  fields:
+    suche:
+      selector:
+        text:
+    max_n:
+      example: 5
+      selector:
+        number:
+          min: 1
+          max: 25
+          mode: box
+    mit_text:
+      selector:
+        boolean:

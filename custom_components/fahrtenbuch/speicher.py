@@ -6,6 +6,7 @@ Gleiche Dateien und gleiches Format wie die frühere Pyscript-Fassung:
 - ``<config>/fahrtenbuch/zustand.json`` – Erkennungszustand
 - ``<config>/fahrtenbuch/ladebelege.json`` – schon gelesene Laderechnungen
 - ``<config>/fahrtenbuch/ladebelege_status.json`` – Vorschläge, offene Ladungen, zuletzt eingetragen
+- ``<config>/fahrtenbuch/tankbelege.json`` und ``belege/`` – Tankbelege (Fotos, PDFs) und ihr Stand
 """
 
 from __future__ import annotations
@@ -84,6 +85,30 @@ def defekt_beiseite(pfad: str, zeit: str) -> bool:
     except OSError:
         return False
     return True
+
+
+def datei_schreiben(pfad: str, inhalt: bytes) -> None:
+    """Binärdatei (Tankbeleg) atomar schreiben."""
+    os.makedirs(os.path.dirname(pfad), exist_ok=True)
+    tmp = pfad + ".tmp"
+    with open(tmp, "wb") as datei:
+        datei.write(inhalt)
+        datei.flush()
+        os.fsync(datei.fileno())
+    os.replace(tmp, pfad)
+
+
+def datei_lesen_bytes(pfad: str) -> bytes | None:
+    try:
+        with open(pfad, "rb") as datei:
+            return datei.read()
+    except OSError:
+        return None
+
+
+def datei_loeschen(pfad: str) -> None:
+    with contextlib.suppress(OSError):
+        os.remove(pfad)
 
 
 def letzte_sicherung(ordner: str) -> dict[str, Any]:

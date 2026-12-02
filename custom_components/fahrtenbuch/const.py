@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "fahrtenbuch"
 NAME = "Fahrtenbuch"
-VERSION = "1.2.1"
+VERSION = "1.3.0"
 REPO = "https://github.com/bryce2071/peBs-Fahrtenbuch"
 
 # Daten: <config>/fahrtenbuch/ (dieselben Dateien wie in der früheren Pyscript-Fassung)
@@ -14,6 +14,18 @@ ZUSTAND_DATEI = "zustand.json"  # Erkennungszustand (laufende Fahrt, Ladung …)
 SICHERUNGEN = 14  # tägliche Sicherung sicherung-JJJJ-MM-TT.json beim ersten Speichern des Tages
 BELEGE_DATEI = "ladebelege.json"  # schon gelesene Laderechnungen
 BELEGE_STATUS_DATEI = "ladebelege_status.json"  # Vorschläge, offene Ladungen, zuletzt eingetragen
+TANKBELEGE_DATEI = "tankbelege.json"  # Stand je Tankbeleg (Paperless, erkannte Werte)
+TANKBELEGE_ORDNER = "belege"  # Fotos und PDFs der Tankbelege (nicht unter www/)
+
+# Tankbelege: Hochladen aus der Karte, Ablage und Texterkennung in Paperless-ngx (falls eingerichtet)
+TANKBELEG_URL = "/api/fahrtenbuch/beleg"
+TANKBELEG_MAX_BYTES = 15 * 1024 * 1024
+# Belege, die so lange an keiner Tankung hängen, werden gelöscht (in Paperless bleiben sie)
+TANKBELEG_AUFRAEUMEN_H = 48
+PAPERLESS_DOMAIN = "paperless_ngx"
+PAPERLESS_ABSTAND_S = 3.0  # so oft nachsehen, ob Paperless fertig ist
+PAPERLESS_WARTEN_S = 300  # so lange höchstens auf Paperless warten
+PAPERLESS_SUCHE = "super OR diesel OR liter OR tankstelle OR zapfsäule"  # tankbelege_erkunden ohne Suche
 
 # Anzeige
 SENSOR = "sensor.fahrtenbuch"
@@ -99,8 +111,9 @@ DIENSTE = (
     "ladebelege_suchen",
     "ladebelege_uebernehmen",
     "ladebelege_erkunden",
+    "tankbelege_erkunden",
 )
-NUR_ANTWORT = ("status", "ladebelege_erkunden")
+NUR_ANTWORT = ("status", "ladebelege_erkunden", "tankbelege_erkunden")
 
 # Frühere Pyscript-Fassung (pyscript/fahrtenbuch.py, pyscript/ladebelege.py): solange sie läuft, wartet die Integration
 PYSCRIPT_DIENSTE = (("pyscript", "fahrtenbuch_liste"), ("pyscript", "ladebelege_suchen"))

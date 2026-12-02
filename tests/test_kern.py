@@ -20,7 +20,7 @@ from conftest import (
     zustand,
 )
 
-from custom_components.fahrtenbuch import kern as kern_modul, logik
+from custom_components.fahrtenbuch import const, kern as kern_modul, logik
 
 UPD = "sensor.auto_letzte_abfrage"
 
@@ -78,7 +78,7 @@ async def test_start_mit_vorhandenem_buch_legt_sensoren_mit_alten_ids_an(hass: h
     assert s.attributes["version"] == 5
     assert s.attributes["namen"] == {"e": "Stromer", "v": "Benziner", "firma": "Werk"}
     assert s.attributes["annahme_l100"] == 8.0
-    assert hass.extra_js == ["/fahrtenbuch_dateien/fahrtenbuch-karte.js?v=1.2.1"]
+    assert hass.extra_js == [f"/fahrtenbuch_dateien/fahrtenbuch-karte.js?v={const.VERSION}"]
 
 
 async def test_pyscript_fassung_blockiert(hass: ha_attrappe.FakeHass) -> None:

@@ -113,6 +113,45 @@ class ClientTimeout:
     total: float | None = None
 
 
+class FormData:
+    """Nachbau von aiohttp.FormData: merkt sich die Felder."""
+
+    def __init__(self) -> None:
+        self.felder: list[dict[str, Any]] = []
+
+    def add_field(self, name: str, wert: Any, *, filename: str | None = None, content_type: str | None = None) -> None:
+        self.felder.append({"name": name, "wert": wert, "filename": filename, "content_type": content_type})
+
+    def feld(self, name: str) -> dict[str, Any] | None:
+        return next((f for f in self.felder if f["name"] == name), None)
+
+
+class WebAntwort:
+    """Nachbau von aiohttp.web.Response / FileResponse."""
+
+    def __init__(self, *, status: int = 200, text: str = "", body: Any = None, headers: Any = None, pfad: str = "") -> None:
+        self.status = status
+        self.text = text
+        self.body = body
+        self.headers = dict(headers or {})
+        self.pfad = pfad
+
+
+def FileResponse(pfad: str, *, headers: Any = None, status: int = 200) -> WebAntwort:  # noqa: N802
+    return WebAntwort(status=status, headers=headers, pfad=str(pfad))
+
+
+class HomeAssistantView:
+    requires_auth = True
+    url: str = ""
+    name: str = ""
+
+    def json(self, ergebnis: Any, status_code: int = 200, headers: Any = None) -> WebAntwort:
+        import json  # noqa: PLC0415
+
+        return WebAntwort(status=status_code, text=json.dumps(ergebnis, ensure_ascii=False), body=ergebnis, headers=headers)
+
+
 class Antwort:
     def __init__(self, status: int, text: str) -> None:
         self.status = status
@@ -151,8 +190,10 @@ class Sitzung:
             raise antwort
         return Antwort(*antwort)
 
-    def post(self, url: str, *, data: bytes, headers: dict[str, str], timeout: Any) -> Antwort:
-        self.aufrufe.append({"url": url, "data": data.decode("utf-8"), "headers": dict(headers)})
+    def post(self, url: str, *, data: Any, headers: dict[str, str], timeout: Any) -> Antwort:
+        self.aufrufe.append(
+            {"url": url, "data": data.decode("utf-8") if isinstance(data, bytes) else data, "headers": dict(headers)}
+        )
         antwort = (
             self.antworten.pop(0)
             if self.antworten
@@ -325,9 +366,13 @@ class Eintraege:
 class Http:
     def __init__(self) -> None:
         self.pfade: list[Any] = []
+        self.ansichten: list[Any] = []
 
     async def async_register_static_paths(self, pfade: list[Any]) -> None:
         self.pfade.extend(pfade)
+
+    def register_view(self, ansicht: Any) -> None:
+        self.ansichten.append(ansicht)
 
 
 class FakeHass:
@@ -487,7 +532,7 @@ def async_dispatcher_connect(hass: FakeHass, signal: str, rueckruf: Callable[[],
     return lambda: hass.signale[signal].remove(rueckruf)
 
 
-def async_get_clientsession(hass: FakeHass) -> Sitzung:
+def async_get_clientsession(hass: FakeHass, verify_ssl: bool = True) -> Sitzung:
     return SITZUNG
 
 
@@ -690,7 +735,20 @@ def installieren() -> None:
         Marker=Marker,
         ALLOW_EXTRA="allow_extra",
     )
-    _modul("aiohttp", ClientError=ClientError, ClientConnectorError=ClientConnectorError, ClientTimeout=ClientTimeout)
+    _modul(
+        "aiohttp",
+        ClientError=ClientError,
+        ClientConnectorError=ClientConnectorError,
+        ClientTimeout=ClientTimeout,
+        FormData=FormData,
+    )
+    _modul(
+        "aiohttp.web",
+        Response=WebAntwort,
+        StreamResponse=WebAntwort,
+        FileResponse=FileResponse,
+        Request=object,
+    )
     _modul("homeassistant")
     _modul("homeassistant.const", Platform=Platform)
     _modul(
@@ -721,7 +779,7 @@ def installieren() -> None:
     _modul(
         "homeassistant.components.frontend", add_extra_js_url=add_extra_js_url, remove_extra_js_url=remove_extra_js_url
     )
-    _modul("homeassistant.components.http", StaticPathConfig=StaticPathConfig)
+    _modul("homeassistant.components.http", StaticPathConfig=StaticPathConfig, HomeAssistantView=HomeAssistantView)
     _modul("homeassistant.components.sensor", SensorEntity=SensorEntity, SensorStateClass=SensorStateClass)
     _modul("homeassistant.components.recorder", get_instance=get_instance, history=VERLAUF)
     _modul("homeassistant.helpers.start", async_at_started=async_at_started)

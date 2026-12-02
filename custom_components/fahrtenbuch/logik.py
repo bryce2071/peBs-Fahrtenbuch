@@ -911,7 +911,7 @@ def _aus_tankung(t):
             "preis_l": t.get("preis_l"), "eur": t.get("eur"), "voll": bool(t.get("voll", True)),
             "notiz": t.get("notiz") or "", "preis_quelle": t.get("preis_quelle") or "", "km_seit": t.get("km_seit"),
             "l100": t.get("l100"), "eur100": t.get("eur100"), "intervall_km": t.get("intervall_km"),
-            "intervall_l": t.get("intervall_l")}
+            "intervall_l": t.get("intervall_l"), "beleg": t.get("beleg") or ""}
 
 
 def _offen_text(ctx=None):

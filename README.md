@@ -7,9 +7,10 @@ Verbrenners** trägst du beim Tanken in der Karte ein. Daraus entstehen Verbrauc
 
 *English: A trip logbook with consumption tracking for Home Assistant. Trips and charging sessions of the electric
 car are detected automatically from your vehicle integration, wallbox and (optionally) evcc; refuelings of a
-combustion car are entered by hand. You get consumption and cost per 100 km, a cost comparison EV vs. combustion
-car and sums of charged energy per place and cost. Optionally, prices of public charging sessions are taken from
-charging invoices in Gmail. German user interface.*
+combustion car are entered by hand – optionally with a photo of the fuel receipt, which is filed in Paperless-ngx
+and read automatically. You get consumption and cost per 100 km, a cost comparison EV vs. combustion car and sums
+of charged energy per place and cost. Optionally, prices of public charging sessions are taken from charging
+invoices in Gmail. German user interface.*
 
 ## Funktionen
 
@@ -25,6 +26,11 @@ charging invoices in Gmail. German user interface.*
   mit gemerktem oder eingetragenem Preis. Fahrtkosten nach dem gleitenden Durchschnittspreis des Akkuinhalts.
 - **Verbrenner:** Tankungen mit Datum, km-Stand, Litern und Preis; Verbrauch nach der Volltank-Methode. Bis zwei
   Volltankungen da sind, rechnet der Vergleich mit einem angenommenen Verbrauch.
+- **Tankbelege:** In der Tanken-Maske „Foto vom Beleg“ oder „Bild oder PDF“ wählen. Der Beleg hängt dann an der
+  Tankung (in der Liste mit Beleg-Symbol, beim Bearbeiten zum Ansehen). Ist die Integration **Paperless-ngx**
+  eingerichtet, legt das Fahrtenbuch den Beleg dort ab („Tankbeleg <Auto> <Datum>“), liest aus dem erkannten Text
+  Liter, €/l und Betrag – bei neuen Tankungen auch Datum und Tankstelle – und trägt sie in die Maske ein. Gespeicherte
+  Tankungen ändert es nie selbst; beim Bearbeiten gibt es dafür „Werte übernehmen“.
 - **Laderechnungen (optional):** Für Ladungen unterwegs ohne Preis sucht das Fahrtenbuch in Gmail nach
   Laderechnungen (EnBW mobility+, Chargemap, Einzelbelege z. B. von Ladecloud) und trägt eindeutige Beträge selbst
   ein; unsichere Treffer erscheinen als Vorschlag.
@@ -46,6 +52,7 @@ charging invoices in Gmail. German user interface.*
   (an = angesteckt) –, dazu Gesamtzähler und Energie der aktuellen Verbindung (kWh oder Wh). Optional evcc für den
   Sonnenanteil.
 - Für Laderechnungen die IMAP-Integration mit einem Gmail-Konto (App-Passwort).
+- Zum Auslesen von Tankbelegen die Integration Paperless-ngx; deren Benutzer muss Dokumente hochladen dürfen.
 
 ## Installation
 
@@ -86,7 +93,8 @@ Alles lässt sich später unter **Fahrtenbuch → Konfigurieren** ändern.
 
 `fahrtenbuch.liste`, `tanken`, `aendern`, `ort_benennen`, `loeschen`, `einstellungen`, `nachtragen`,
 `neu_aufbauen`, `status` sowie `ladebelege_suchen` (mit Probelauf), `ladebelege_uebernehmen` und
-`ladebelege_erkunden` (zeigt erkannte Rechnungen, ändert nichts). Beschreibungen stehen unter
+`ladebelege_erkunden` (zeigt erkannte Rechnungen, ändert nichts) und `tankbelege_erkunden` (sucht Belege in
+Paperless und zeigt, was erkannt würde; ändert nichts). Beschreibungen stehen unter
 **Entwicklerwerkzeuge → Aktionen**.
 
 ## Daten und Datenschutz
@@ -99,6 +107,10 @@ Alles lässt sich später unter **Fahrtenbuch → Konfigurieren** ändern.
 - **Laderechnungen** werden nur gelesen (IMAP `BODY.PEEK`): nichts wird als gelesen markiert, verschoben oder
   gelöscht. Die Zugangsdaten bleiben in der IMAP-Integration; das Fahrtenbuch speichert sie nicht und gibt sie
   nirgends aus. Gelesene Rechnungen merkt es sich in `/config/fahrtenbuch/ladebelege.json`.
+- **Tankbelege** liegen unter `/config/fahrtenbuch/belege/` (nicht unter `www/`) und sind nur angemeldet abrufbar
+  (`/api/fahrtenbuch/beleg/…`); ihr Stand steht in `tankbelege.json`. Zu Paperless gehen sie mit dem Zugang der
+  Integration Paperless-ngx, den das Fahrtenbuch weder speichert noch ausgibt. Belege, die zwei Tage an keiner
+  Tankung hängen (gelöscht, ersetzt, Maske abgebrochen), werden gelöscht – in Paperless bleiben sie.
 
 ## Umstieg von der Pyscript-Fassung
 

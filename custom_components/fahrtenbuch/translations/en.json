@@ -240,6 +240,10 @@
         "trotzdem": {
           "name": "Save anyway",
           "description": "Even if the odometer does not fit the other refuelings."
+        },
+        "beleg": {
+          "name": "Receipt",
+          "description": "ID of an uploaded fuel receipt; empty = remove it, omitted = unchanged."
         }
       }
     },
@@ -404,6 +408,24 @@
         "max_n": {
           "name": "At most",
           "description": "At most this many mails."
+        }
+      }
+    },
+    "tankbelege_erkunden": {
+      "name": "Test fuel receipts",
+      "description": "Searches receipts in Paperless-ngx and shows which litres, prices and amounts would be detected (changes nothing).",
+      "fields": {
+        "suche": {
+          "name": "Search",
+          "description": "Full-text search in Paperless (empty = fuel terms)."
+        },
+        "max_n": {
+          "name": "At most",
+          "description": "At most this many documents."
+        },
+        "mit_text": {
+          "name": "With text",
+          "description": "Also return the recognised text of the receipts."
         }
       }
     }

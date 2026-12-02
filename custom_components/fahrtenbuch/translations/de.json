@@ -240,6 +240,10 @@
         "trotzdem": {
           "name": "Trotzdem speichern",
           "description": "Auch wenn der km-Stand nicht zu den anderen Tankungen passt."
+        },
+        "beleg": {
+          "name": "Beleg",
+          "description": "Kennung eines hochgeladenen Tankbelegs; leer = Beleg abnehmen, weglassen = unverändert."
         }
       }
     },
@@ -404,6 +408,24 @@
         "max_n": {
           "name": "Höchstens",
           "description": "So viele Mails höchstens."
+        }
+      }
+    },
+    "tankbelege_erkunden": {
+      "name": "Tankbelege testen",
+      "description": "Sucht Belege in Paperless-ngx und zeigt, welche Liter, Preise und Beträge daraus erkannt würden (ändert nichts).",
+      "fields": {
+        "suche": {
+          "name": "Suche",
+          "description": "Volltextsuche in Paperless (leer = Kraftstoff-Begriffe)."
+        },
+        "max_n": {
+          "name": "Höchstens",
+          "description": "So viele Dokumente höchstens."
+        },
+        "mit_text": {
+          "name": "Mit Text",
+          "description": "Den erkannten Text der Belege mit ausgeben."
         }
       }
     }

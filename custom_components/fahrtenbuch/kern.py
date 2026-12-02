@@ -32,7 +32,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_change
 from homeassistant.helpers.start import async_at_started
 
-from . import logik, speicher
+from . import logik, speicher, tankbelege
 from .const import (
     ADRESSEN_NACHHOLEN_MAX,
     AGENT,
@@ -126,6 +126,7 @@ class FahrtenbuchKern:
         self._mg_timer: Callable[[], None] | None = None
         self.anzeige: dict[str, dict[str, Any]] = {}
         self.belege: Any = None  # Ladebelege, wenn eingeschaltet (belege_ablauf.Ladebelege)
+        self.tankbelege: Any = None  # Tankbelege (tankbelege_ablauf.Tankbelege)
 
     # ------------------------------------------------------------ Einstellungen
 
@@ -744,6 +745,10 @@ class FahrtenbuchKern:
                     "Ladebelege sind ausgeschaltet (Einstellungen der Integration Fahrtenbuch → Laderechnungen)."
                 )
             return await self.belege.async_dienst(name, daten)
+        if name.startswith("tankbelege_"):
+            if self.tankbelege is None:
+                return antwort_fehler(TEXT_STARTET)
+            return await self.tankbelege.async_dienst(name, daten)
         if not self.status["bereit"]:
             if name == "liste":
                 if self.status.get("import"):
@@ -793,10 +798,16 @@ class FahrtenbuchKern:
         aus["namen"] = self.namen
         aus["annahme_l100"] = self._annahme_l100()
         aus["ladebelege"] = self.belege is not None
+        aus["tankbelege"] = {"paperless": self.tankbelege is not None and self.tankbelege.paperless() is not None}
         return aus
 
     async def _tanken(self, d: dict[str, Any]) -> dict[str, Any]:
         tid = str(d.get("id") or "")
+        # Beleg: fehlt das Feld, bleibt er, wie er ist; "" nimmt ihn ab
+        beleg = None if d.get("beleg") is None else str(d.get("beleg")).strip()
+        bekannt = self.tankbelege.belege if self.tankbelege is not None else {}
+        if beleg and (not tankbelege.ID_RE.match(beleg) or beleg not in bekannt):
+            return antwort_fehler("Den Beleg gibt es nicht (mehr) – bitte noch einmal wählen.")
         try:
             k = int(round(logik._zahl(d.get("km"), 0)))
             liter = logik._zahl(d.get("liter"), 0)
@@ -859,8 +870,12 @@ class FahrtenbuchKern:
                 "notiz": str(d.get("notiz") or "").strip(),
                 "preis_quelle": quelle,
             }
+            if beleg:
+                eintrag["beleg"] = beleg
             if alt is not None:
                 alt.update(eintrag)
+                if beleg == "":
+                    alt.pop("beleg", None)
                 neue_id = alt["id"]
             else:
                 neue_id = logik._neue_id("t", datum + "T12:00:00", logik._DB["tankungen"])
