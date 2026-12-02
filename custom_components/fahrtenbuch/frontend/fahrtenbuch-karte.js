@@ -22,7 +22,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.3.0";
+const FBK_VERSION = "1.3.1";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WT_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
@@ -284,7 +284,7 @@ export function belegWerteText(w) {
   const teile = [];
   if (istZahl(w.liter)) teile.push(`${zahl(w.liter, 2)}${NB}l`);
   if (istZahl(w.preis_l)) teile.push(`${zahl(w.preis_l, 3)}${NB}€/l`);
-  if (istZahl(w.betrag)) teile.push(eur(w.betrag));
+  if (istZahl(w.betrag)) teile.push(eur(w.betrag) + (istZahl(w.rabatt) && Number(w.rabatt) > 0 ? ` (nach ${eur(w.rabatt)} Rabatt)` : ""));
   return teile.join(" · ");
 }
 

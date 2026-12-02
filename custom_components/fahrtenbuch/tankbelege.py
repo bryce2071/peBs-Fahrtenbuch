@@ -8,6 +8,7 @@ Tankung, dazu Datum und Tankstelle:
   („l“ hinter der Menge, „€/l“ oder „x“ beim Preis, „Summe“/„EUR“ beim Betrag, Menge und Preis in derselben Zeile).
 - Geht kein Dreiklang auf, zählen nur die Kennzeichen; ein fehlender Wert wird aus den beiden anderen berechnet.
   Das Ergebnis gilt dann als unsicher.
+- Rabatt (z. B. „ClubSmart Rabatt -0,77 EUR“): Geht Betrag − Rabatt im Gesamtbetrag auf, gilt der bezahlte Betrag.
 - Datum: das erste plausible Datum (höchstens 400 Tage alt, nicht in der Zukunft).
 - Tankstelle: eine bekannte Marke in den ersten Zeilen.
 """
@@ -84,6 +85,7 @@ _KRAFTSTOFF = re.compile(
     r"lpg|autogas|cng|erdgas|kraftstoff|zapfs|s[äa]ule)",
     re.IGNORECASE,
 )
+_RABATT = re.compile(r"(?:rabatt|nachlass|erm[äa](?:ß|ss)igung|discount|gutschein|abzug|vorteil|bonus)", re.IGNORECASE)
 _KEIN_KRAFTSTOFF = re.compile(r"(?:adblue|harnstoff|scheiben|wasch|frostschutz|\b[öo]l\b|motor[öo]l)", re.IGNORECASE)
 
 GRENZE_CENT = 0.015  # so genau muss Liter × Preis den Betrag treffen
@@ -98,6 +100,7 @@ def _zahlen(text: str) -> list[dict[str, Any]]:
         # Art der Zeile (mit der davor, falls die Sorte dort steht): Kraftstoff +1, AdBlue & Co. −1
         umfeld = (zeilen[zi - 1] + " " if zi > 0 else "") + zeile
         art = -1 if _KEIN_KRAFTSTOFF.search(zeile) else (1 if _KRAFTSTOFF.search(umfeld) else 0)
+        rabatt_m = bool(_RABATT.search(zeile))
         for m in _ZAHL_RE.finditer(ohne_datum):
             nach = ohne_datum[m.end() : m.end() + 16]
             if _PROZENT.match(nach):
@@ -110,9 +113,10 @@ def _zahlen(text: str) -> list[dict[str, Any]]:
                     "i": len(aus),
                     "wert": float(m.group(2) + "." + m.group(3)),
                     "dez": len(m.group(3)),
-                    "neg": m.group(1) == "-",
+                    "neg": m.group(1) == "-" or nach.startswith("-"),
                     "zeile": zi,
                     "art": art,
+                    "rabatt_m": rabatt_m,
                     "liter_m": bool(_LITER_NACH.match(nach) or _LITER_VOR.search(vor)),
                     "preis_m": preis_m,
                     "betrag_m": not preis_m and bool(_BETRAG_NACH.match(nach) or _BETRAG_ZEILE.search(zeile_vor)),
@@ -197,7 +201,28 @@ def _einzeln(zahlen: list[dict[str, Any]]) -> dict[str, Any]:
     elif preis_l and betrag_w and liter is None and 0.5 <= betrag_w / preis_l <= 150:
         liter = round(betrag_w / preis_l, 2)
         berechnet.append("liter")
+    if preis_l is None:
+        # Ohne (berechenbaren) Literpreis passt nichts zusammen – vermutlich gar kein Tankbeleg
+        return {"liter": None, "preis_l": None, "betrag": None, "berechnet": []}
     return {"liter": liter, "preis_l": preis_l, "betrag": betrag_w, "berechnet": berechnet}
+
+
+def _rabatt(zahlen: list[dict[str, Any]], menge: dict[str, Any], betrag: dict[str, Any]) -> float | None:
+    """Rabatt nach der Tankung, wenn Betrag − Rabatt einen auf dem Bon genannten Betrag ergibt."""
+    rabatte = [
+        z for z in zahlen if z["neg"] and z["rabatt_m"] and z["dez"] == 2 and z["zeile"] >= menge["zeile"] - 2
+    ]
+    versuche = [[z["wert"]] for z in rabatte]
+    if len(rabatte) > 1:
+        versuche.insert(0, [z["wert"] for z in rabatte])
+    for teile in versuche:
+        rabatt = round(sum(teile), 2)
+        if not 0 < rabatt < betrag["wert"]:
+            continue
+        bezahlt = round(betrag["wert"] - rabatt, 2)
+        if any(not z["neg"] and z["betrag_m"] and abs(z["wert"] - bezahlt) <= 0.011 for z in zahlen):
+            return rabatt
+    return None
 
 
 def _datum(text: str, heute: datetime.date) -> str | None:
@@ -230,11 +255,16 @@ def werte_lesen(text: str, heute: datetime.date | None = None) -> dict[str, Any]
     """
     heute = heute or datetime.date.today()
     zahlen = _zahlen(text)
-    aus: dict[str, Any] = {"liter": None, "preis_l": None, "betrag": None, "sicher": False, "berechnet": []}
+    aus: dict[str, Any] = {
+        "liter": None, "preis_l": None, "betrag": None, "rabatt": None, "sicher": False, "berechnet": []
+    }
     drei = _dreiklang(zahlen)
     if drei is not None:
         menge, preis, betrag = drei
         aus.update(liter=menge["wert"], preis_l=preis["wert"], betrag=betrag["wert"], sicher=True)
+        rabatt = _rabatt(zahlen, menge, betrag)
+        if rabatt is not None:
+            aus.update(betrag=round(betrag["wert"] - rabatt, 2), rabatt=rabatt)
     else:
         aus.update(_einzeln(zahlen))
     aus["datum"] = _datum(text, heute)

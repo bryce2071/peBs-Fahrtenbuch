@@ -29,7 +29,8 @@ invoices in Gmail. German user interface.*
 - **Tankbelege:** In der Tanken-Maske „Foto vom Beleg“ oder „Bild oder PDF“ wählen. Der Beleg hängt dann an der
   Tankung (in der Liste mit Beleg-Symbol, beim Bearbeiten zum Ansehen). Ist die Integration **Paperless-ngx**
   eingerichtet, legt das Fahrtenbuch den Beleg dort ab („Tankbeleg <Auto> <Datum>“), liest aus dem erkannten Text
-  Liter, €/l und Betrag – bei neuen Tankungen auch Datum und Tankstelle – und trägt sie in die Maske ein. Gespeicherte
+  Liter, €/l und Betrag (nach Rabatten wie ClubSmart der bezahlte Betrag) – bei neuen Tankungen auch Datum und
+  Tankstelle – und trägt sie in die Maske ein. Gespeicherte
   Tankungen ändert es nie selbst; beim Bearbeiten gibt es dafür „Werte übernehmen“.
 - **Laderechnungen (optional):** Für Ladungen unterwegs ohne Preis sucht das Fahrtenbuch in Gmail nach
   Laderechnungen (EnBW mobility+, Chargemap, Einzelbelege z. B. von Ladecloud) und trägt eindeutige Beträge selbst

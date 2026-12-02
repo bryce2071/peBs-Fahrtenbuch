@@ -81,6 +81,38 @@ Rabatt -0,05""",
         "Westfalen\nLiter 16,81\nPreis 1,969",
         {"liter": 16.81, "preis_l": 1.969, "betrag": 33.10, "sicher": False, "berechnet": ["betrag"]},
     ),
+    "shell_app_mit_rabatt": (
+        """SHELL-STATION
+Musterstadt Tankstellen GmbH
+Beispielweg 1
+12345 Musterstadt
+
+Beleg-Nr. 1234/001/00001 21.11.26 13:35
+
+*000004 Super FuelSave 95 65,00 EUR #A*
+*Zp 05 38,26 l 1,699 EUR/l # *
+ClubSmart Rabatt -0,77 EUR #A
+0,02 EUR/Liter #
+
+Gesamtbetrag 64,23 EUR
+
+Typ Netto Mwst Brutto
+A:19,00% 53,97 10,26 64,23
+** Kundenbeleg **
+Mobile Payment
+21.11.2026 13:33:31
+Betrag: EUR 64,23""",
+        {"liter": 38.26, "preis_l": 1.699, "betrag": 64.23, "rabatt": 0.77, "sicher": True, "datum": "2026-11-21",
+         "tankstelle": "Shell"},
+    ),
+    "rabatt_ohne_passende_summe": (
+        "Aral\nSuper 95 16,81 l x 1,969 EUR/l 33,10\nRabatt -0,50\nSumme 33,10",
+        {"liter": 16.81, "betrag": 33.10, "rabatt": None, "sicher": True},
+    ),
+    "produktseite_kein_beleg": (
+        "POOL Total UV-C Klärer 40W Edelstahl\nInhalt 40,00 l\nPreis 289,00 EUR",
+        {"liter": None, "preis_l": None, "betrag": None},
+    ),
     "einkauf_ohne_kraftstoff": (
         "REWE Markt\nMilch 1,19\nBrot 2,49\nSumme 3,68",
         {"liter": None, "preis_l": None, "betrag": None, "sicher": False},
