@@ -27,7 +27,7 @@
           "pm": "Zustand des Autos; „geparkt“ sind die Zustände, die du auf der Seite Orte & Kosten einträgst.",
           "tracker": "Device-Tracker des E-Autos (mit Koordinaten und Zonen).",
           "cnt": "Optional: kWh, die das Auto seit dem letzten Laden verbraucht hat (genauer als Akku-% × kWh je %).",
-          "cs": "Optional: Ladestatus als Text – enthält er „DC“, gilt die Ladung als Schnellladung.",
+          "cs": "Optional: Ladestatus als Text – enthält er „DC“ (z. B. „charging_dc“), gilt die Ladung als Schnellladung.",
           "gun": "Optional: Binärsensor „Ladestecker steckt“ – erkennt Ladungen unterwegs.",
           "aa": "Optional: Binärsensor – ist er bei einer Fahrt an, wird der Fahrer unten eingetragen.",
           "fahrer_aa": "Optional: Name, der bei verbundenem Android Auto als Fahrer eingetragen wird."
@@ -78,7 +78,7 @@
           "benzinpreis_eur": "Gilt ohne Entität oder wenn sie keinen Wert hat.",
           "annahme_entitaet": "Optional: Helfer mit dem angenommenen Verbrauch in l/100 km – gilt für den Vergleich, bis zwei Volltankungen eingetragen sind.",
           "annahme_l100": "0 = keine Annahme.",
-          "geparkt": "Werte der Zündung, die „aus/geparkt“ bedeuten, mit Komma getrennt.",
+          "geparkt": "Werte der Zündung, die „aus/geparkt“ bedeuten, mit Komma getrennt (Groß-/Kleinschreibung egal).",
           "ladebelege": "Sucht über die IMAP-Integration nach Laderechnungen für Ladungen unterwegs ohne Preis (nur Gmail, nur lesen).",
           "imap_eintrag": "Eintrag der IMAP-Integration (leer = erster mit Gmail-Server)."
         }
@@ -122,7 +122,7 @@
           "pm": "Zustand des Autos; „geparkt“ sind die Zustände, die du auf der Seite Orte & Kosten einträgst.",
           "tracker": "Device-Tracker des E-Autos (mit Koordinaten und Zonen).",
           "cnt": "Optional: kWh, die das Auto seit dem letzten Laden verbraucht hat (genauer als Akku-% × kWh je %).",
-          "cs": "Optional: Ladestatus als Text – enthält er „DC“, gilt die Ladung als Schnellladung.",
+          "cs": "Optional: Ladestatus als Text – enthält er „DC“ (z. B. „charging_dc“), gilt die Ladung als Schnellladung.",
           "gun": "Optional: Binärsensor „Ladestecker steckt“ – erkennt Ladungen unterwegs.",
           "aa": "Optional: Binärsensor – ist er bei einer Fahrt an, wird der Fahrer unten eingetragen.",
           "fahrer_aa": "Optional: Name, der bei verbundenem Android Auto als Fahrer eingetragen wird."
@@ -173,7 +173,7 @@
           "benzinpreis_eur": "Gilt ohne Entität oder wenn sie keinen Wert hat.",
           "annahme_entitaet": "Optional: Helfer mit dem angenommenen Verbrauch in l/100 km – gilt für den Vergleich, bis zwei Volltankungen eingetragen sind.",
           "annahme_l100": "0 = keine Annahme.",
-          "geparkt": "Werte der Zündung, die „aus/geparkt“ bedeuten, mit Komma getrennt.",
+          "geparkt": "Werte der Zündung, die „aus/geparkt“ bedeuten, mit Komma getrennt (Groß-/Kleinschreibung egal).",
           "ladebelege": "Sucht über die IMAP-Integration nach Laderechnungen für Ladungen unterwegs ohne Preis (nur Gmail, nur lesen).",
           "imap_eintrag": "Eintrag der IMAP-Integration (leer = erster mit Gmail-Server)."
         }

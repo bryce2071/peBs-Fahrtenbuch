@@ -27,7 +27,7 @@
           "pm": "State of the car; “parked” are the states you enter on the page Places & costs.",
           "tracker": "Device tracker of the EV (with coordinates and zones).",
           "cnt": "Optional: kWh used since the last charge (more precise than % × kWh per %).",
-          "cs": "Optional: charging status as text – if it contains “DC”, the session counts as fast charging.",
+          "cs": "Optional: charging status as text – if it contains “DC” (e.g. “charging_dc”), the session counts as fast charging.",
           "gun": "Optional: binary sensor “charging gun plugged in” – detects charging on the road.",
           "aa": "Optional: binary sensor – if it is on during a trip, the driver below is entered.",
           "fahrer_aa": "Optional: name entered as driver when Android Auto is connected."
@@ -78,7 +78,7 @@
           "benzinpreis_eur": "Used without an entity or when it has no value.",
           "annahme_entitaet": "Optional: helper with the assumed consumption in l/100 km – used for the comparison until two full refuelings are entered.",
           "annahme_l100": "0 = no assumption.",
-          "geparkt": "Ignition values meaning “off/parked”, separated by commas.",
+          "geparkt": "Ignition values meaning “off/parked”, separated by commas (case doesn't matter).",
           "ladebelege": "Searches charging invoices for sessions on the road without a price via the IMAP integration (Gmail only, read-only).",
           "imap_eintrag": "Entry of the IMAP integration (empty = first one with a Gmail server)."
         }
@@ -122,7 +122,7 @@
           "pm": "State of the car; “parked” are the states you enter on the page Places & costs.",
           "tracker": "Device tracker of the EV (with coordinates and zones).",
           "cnt": "Optional: kWh used since the last charge (more precise than % × kWh per %).",
-          "cs": "Optional: charging status as text – if it contains “DC”, the session counts as fast charging.",
+          "cs": "Optional: charging status as text – if it contains “DC” (e.g. “charging_dc”), the session counts as fast charging.",
           "gun": "Optional: binary sensor “charging gun plugged in” – detects charging on the road.",
           "aa": "Optional: binary sensor – if it is on during a trip, the driver below is entered.",
           "fahrer_aa": "Optional: name entered as driver when Android Auto is connected."
@@ -173,7 +173,7 @@
           "benzinpreis_eur": "Used without an entity or when it has no value.",
           "annahme_entitaet": "Optional: helper with the assumed consumption in l/100 km – used for the comparison until two full refuelings are entered.",
           "annahme_l100": "0 = no assumption.",
-          "geparkt": "Ignition values meaning “off/parked”, separated by commas.",
+          "geparkt": "Ignition values meaning “off/parked”, separated by commas (case doesn't matter).",
           "ladebelege": "Searches charging invoices for sessions on the road without a price via the IMAP integration (Gmail only, read-only).",
           "imap_eintrag": "Entry of the IMAP integration (empty = first one with a Gmail server)."
         }

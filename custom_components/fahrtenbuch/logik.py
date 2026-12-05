@@ -20,6 +20,7 @@ from __future__ import annotations
 import datetime
 import json
 import math
+import re
 
 # ---------------------------------------------------------------- Rollen der Quellen
 UPD = "upd"  # Zeitpunkt der letzten Fahrzeugdaten (neue Daten lösen die Verarbeitung aus)
@@ -27,7 +28,7 @@ ODO = "odo"  # km-Stand
 SOC = "soc"  # Akkustand in %
 PM = "pm"  # Zündung/Betriebszustand (geparkt = einer der Zustände in AUS)
 CNT = "cnt"  # Verbrauchszähler seit dem letzten Laden in kWh (optional)
-CS = "cs"  # Ladestatus als Text, „DC“ darin = Schnelllader (optional)
+CS = "cs"  # Ladestatus als Text, „DC“ darin (egal wie geschrieben, z. B. „charging_dc“) = Schnelllader (optional)
 GUN = "gun"  # Ladestecker steckt (on/off)
 TRACKER = "tracker"  # Standort (device_tracker mit latitude, longitude, in_zones)
 AA = "aa"  # optional: Android Auto des Fahrers verbunden (on/off)
@@ -39,7 +40,7 @@ EVCC_ENERGIE = "evcc_energie"  # evcc: Energie der Ladung in kWh
 QUELLEN = [UPD, ODO, SOC, PM, CNT, CS, GUN, TRACKER, AA, WP_AUTO, WP_ZAEHLER, WP_SITZUNG, EVCC_SONNE, EVCC_ENERGIE]
 
 UNGUELTIG = ["unknown", "unavailable", "None", "none", ""]
-AUS = ["Off", "Accessory", "off"]  # Zündung aus = geparkt (Standard, in der Einrichtung änderbar)
+AUS = ["off", "accessory"]  # Zündung aus = geparkt (Standard, in der Einrichtung änderbar; Groß-/Kleinschreibung egal)
 WP_VERBUNDEN = ["charging", "ready", "complete"]
 ZUHAUSE_ZONEN = ["zone.home"]
 ZONEN_NAMEN = {"zone.home": "Zuhause"}
@@ -73,6 +74,18 @@ def konfigurieren(heim_zonen=None, firma_zone="", firma_name="", aus=None):
             ZONEN_NAMEN[FIRMA_ZONE] = firma_name
     if aus:
         AUS[:] = [str(x) for x in aus if str(x).strip()]
+
+
+def _geparkt(pm):
+    """Zündung aus (geparkt)? Vergleich ohne Groß-/Kleinschreibung – MG SAIC meldet seit 2.0.0 „off“ und
+    „accessory“ statt „Off“ und „Accessory“."""
+    return str(pm or "").strip().lower() in {str(a).strip().lower() for a in AUS}
+
+
+def _ist_dc(cs):
+    """Schnellladung? „DC“ als eigenes Wort im Ladestatus, egal wie geschrieben: „Charging (DC)“ (MG SAIC bis
+    1.x) ebenso wie „charging_dc“ (ab 2.0.0)."""
+    return "dc" in re.split(r"[^a-z0-9]+", str(cs or "").lower())
 
 
 # ---------------------------------------------------------------- übernommene Funktionen der Pyscript-Fassung
@@ -286,7 +299,7 @@ def _schritt(z, s):
         return neu
     if s["odo"] < r["odo"] - 1:
         return neu  # Datenfehler (km-Stand rückwärts)
-    faehrt = s["pm"] not in AUS
+    faehrt = not _geparkt(s["pm"])
     bewegt = s["odo"] >= r["odo"] + 1
     zuhause = _zuhause(s)
     # 1) Laden unterwegs – am Ladestecker des Autos (zuhause zählt die Wallbox)
@@ -295,7 +308,7 @@ def _schritt(z, s):
         if s["gun"] and not bewegt:
             lu["soc_max"] = max(lu["soc_max"], s["soc"])
             lu["t1"] = s["t"]
-            if "DC" in s["cs"]:
+            if _ist_dc(s["cs"]):
                 lu["dc"] = True
         else:
             roh = _laden_u_ende(lu)
@@ -305,7 +318,7 @@ def _schritt(z, s):
             lu = None
     if lu is None and s["gun"] and not bewegt and not zuhause and not s.get("wb") and z.get("laden_h") is None:
         z["laden_u"] = {"t0": s["t"], "t1": s["t"], "soc_vor": min(r["soc"], s["soc"]), "soc_max": s["soc"],
-                        "odo": s["odo"], "ort": _ort_von(s), "dc": "DC" in s["cs"]}
+                        "odo": s["odo"], "ort": _ort_von(s), "dc": _ist_dc(s["cs"])}
     # 2) Laden zuhause (Wallbox-Sitzung offen): Akku mitschreiben
     lh = z.get("laden_h")
     if lh is not None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "fahrtenbuch"
 NAME = "Fahrtenbuch"
-VERSION = "1.4.1"
+VERSION = "1.4.2"
 REPO = "https://github.com/bryce2071/peBs-Fahrtenbuch"
 
 # Daten: <config>/fahrtenbuch/ (dieselben Dateien wie in der früheren Pyscript-Fassung)
@@ -93,7 +93,7 @@ STANDARD = {
     OPT_BENZIN_EUR: 1.80,
     OPT_ANNAHME_ENTITAET: "",
     OPT_ANNAHME_L100: 0.0,
-    OPT_AUS: "Off, Accessory, off",
+    OPT_AUS: "off, accessory",
     OPT_BELEGE: False,
     OPT_IMAP: "",
 }
