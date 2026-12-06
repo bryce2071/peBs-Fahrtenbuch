@@ -208,8 +208,8 @@ async def test_loeschen_ort_benennen_einstellungen(hass: ha_attrappe.FakeHass) -
     await mit_buch(hass)
     ort = await dienst(hass, "ort_benennen", lat=51.0, lon=8.0, name="Oma", preis_kwh="0,3")
     assert ort["neu"] is True and ort["ort"]["preis_kwh"] == 0.3
-    wieder = await dienst(hass, "ort_benennen", lat=51.0003, lon=8.0003, name="Oma Erna")
-    assert wieder["neu"] is False and wieder["ort"]["name"] == "Oma Erna"
+    wieder = await dienst(hass, "ort_benennen", lat=51.0003, lon=8.0003, name="Oma Hilde")
+    assert wieder["neu"] is False and wieder["ort"]["name"] == "Oma Hilde"
     e = await dienst(hass, "einstellungen", sonne_ct="10", ortpreis_key="ort:oma", ortpreis="")
     assert e["einstellungen"]["sonne_eur_kwh"] == 0.1
     assert "preis_kwh" not in datei_lesen(hass)["orte"][0]

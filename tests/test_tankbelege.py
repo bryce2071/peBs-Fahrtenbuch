@@ -24,7 +24,7 @@ BONS: dict[str, tuple[str, dict[str, Any]]] = {
         """Aral Tankstelle
 Inh. Max Mustermann
 Hauptstr. 1
-76547 Sinzheim
+12345 Musterstadt
 RECHNUNG
 Säule Produkt
 3 Super E10
