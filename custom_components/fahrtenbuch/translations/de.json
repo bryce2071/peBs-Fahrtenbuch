@@ -440,6 +440,14 @@
         "tage": {
           "name": "Tage",
           "description": "So viele Tage zurück (leer = 3, beim allerersten Mal 14)."
+        },
+        "paperless_id": {
+          "name": "Paperless-Dokument",
+          "description": "Nur dieses Dokument ansehen (Nummer in Paperless)."
+        },
+        "erzwingen": {
+          "name": "Auch unsicher übernehmen",
+          "description": "Als Tankbeleg übernehmen, auch wenn es schon geprüft ist oder Liter und Preis nicht sicher lesbar sind – die Werte werden dann beim Eintragen ergänzt."
         }
       }
     },
@@ -450,6 +458,46 @@
         "id": {
           "name": "Kennung",
           "description": "Kennung des Belegs, mehrere mit Komma getrennt."
+        }
+      }
+    },
+    "assistent_offen": {
+      "name": "Offene Entscheidungen",
+      "description": "Tankbelege ohne Tankung und Tankzahlungen laut peBs Kontoauszüge ohne Eintrag – für den peBs Assistent: Einträge mit Eingabefeldern und Aktionen.",
+      "fields": {
+        "nur_anzahl": {
+          "name": "Nur Anzahl",
+          "description": "Nur die Zahl offener Einträge je Gruppe."
+        },
+        "mit_verworfen": {
+          "name": "Mit Verworfenen",
+          "description": "Auch verworfene Tankzahlungen (zum Wiederherstellen)."
+        }
+      }
+    },
+    "assistent_entscheiden": {
+      "name": "Entscheiden",
+      "description": "Tankbeleg oder Tankzahlung als Tankung eintragen, verwerfen oder wiederherstellen.",
+      "fields": {
+        "gruppe": {
+          "name": "Gruppe",
+          "description": "tankbelege oder tankzahlungen."
+        },
+        "id": {
+          "name": "Kennung",
+          "description": "Kennung des Eintrags aus „Offene Entscheidungen“."
+        },
+        "aktion": {
+          "name": "Aktion",
+          "description": "eintragen, verwerfen oder wiederherstellen."
+        },
+        "werte": {
+          "name": "Werte",
+          "description": "Beim Eintragen: km, liter, betrag, datum (JJJJ-MM-TT), voll."
+        },
+        "trotzdem": {
+          "name": "Trotzdem",
+          "description": "Rückfrage zum km-Stand bestätigen und trotzdem speichern."
         }
       }
     }

@@ -232,6 +232,16 @@ tankbelege_suchen:
           min: 1
           max: 60
           mode: box
+    paperless_id:
+      example: 123
+      selector:
+        number:
+          min: 1
+          max: 100000000
+          mode: box
+    erzwingen:
+      selector:
+        boolean:
 
 tankbelege_verwerfen:
   fields:
@@ -239,3 +249,43 @@ tankbelege_verwerfen:
       required: true
       selector:
         text:
+
+assistent_offen:
+  fields:
+    nur_anzahl:
+      selector:
+        boolean:
+    mit_verworfen:
+      selector:
+        boolean:
+
+assistent_entscheiden:
+  fields:
+    gruppe:
+      required: true
+      example: "tankzahlungen"
+      selector:
+        select:
+          options:
+            - "tankbelege"
+            - "tankzahlungen"
+    id:
+      required: true
+      selector:
+        text:
+    aktion:
+      required: true
+      example: "verwerfen"
+      selector:
+        select:
+          options:
+            - "eintragen"
+            - "verwerfen"
+            - "wiederherstellen"
+    werte:
+      example: '{"km": 97300, "liter": 42.5, "voll": true}'
+      selector:
+        object:
+    trotzdem:
+      selector:
+        boolean:

@@ -127,6 +127,7 @@ class FahrtenbuchKern:
         self.anzeige: dict[str, dict[str, Any]] = {}
         self.belege: Any = None  # Ladebelege, wenn eingeschaltet (belege_ablauf.Ladebelege)
         self.tankbelege: Any = None  # Tankbelege (tankbelege_ablauf.Tankbelege)
+        self.entscheidungen: Any = None  # offene Tankbelege und Tankzahlungen für den peBs Assistent (assistent.py)
 
     # ------------------------------------------------------------ Einstellungen
 
@@ -750,6 +751,10 @@ class FahrtenbuchKern:
             if self.tankbelege is None:
                 return antwort_fehler(TEXT_STARTET)
             return await self.tankbelege.async_dienst(name, daten)
+        if name.startswith("assistent_"):
+            if self.entscheidungen is None:
+                return antwort_fehler(TEXT_STARTET)
+            return await self.entscheidungen.async_dienst(name, daten)
         if not self.status["bereit"]:
             if name == "liste":
                 if self.status.get("import"):

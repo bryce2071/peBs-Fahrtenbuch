@@ -39,8 +39,15 @@ invoices in Gmail. German user interface.*
   sich verwerfen (in Paperless bleiben sie).
 - **Abgleich mit dem Konto (optional):** Ist die Integration [peBs Kontoauszüge](https://github.com/bryce2071/peBs-kontoauszuege)
   installiert, zeigt der Tab „Tanken“ die Tankzahlungen der letzten 60 Tage, zu denen keine Tankung passt (Betrag auf
-  5 Cent, Datum ±3 Tage) – antippen öffnet die Maske mit Datum, Betrag und Tankstelle, es fehlen nur Liter und
-  km-Stand. Gespeichert wird von den Kontodaten nichts.
+  5 Cent, Datum ±3 Tage; jede Tankung deckt eine Zahlung) – antippen öffnet die Maske mit Datum, Betrag und
+  Tankstelle, es fehlen nur Liter und km-Stand; ✕ heißt „kein Tankbeleg“ (z. B. Waschanlage, Shop, anderes Auto).
+  Passt eine Zahlung zu einem Tankbeleg ohne Tankung, gehört sie zu diesem Beleg. Gespeichert wird von den
+  Kontodaten nur, welche Zahlungen verworfen wurden (Kennung und Prüfsumme, `kontoabgleich.json`).
+- **Mit [peBs Assistent](https://github.com/bryce2071/peBs-Assistent) (optional):** „+ Tanken“ und „Beleg hochladen“
+  springen in den Upload des Assistenten (mit Link zurück); Paperless liest den Beleg, das Fahrtenbuch schlägt die
+  Tankung vor. Neue Tankbelege und Tankzahlungen ohne Eintrag stehen im Tab „Tanken“ nur als Hinweis – antippen
+  öffnet den Assistenten, gefiltert auf diese Einträge; eingetragen oder verworfen wird dort. „ohne Beleg“ öffnet
+  die Maske direkt. Ohne den Assistenten bleibt alles in dieser Karte.
 - **Laderechnungen (optional):** Für Ladungen unterwegs ohne Preis sucht das Fahrtenbuch in Gmail nach
   Laderechnungen (EnBW mobility+, Chargemap, Einzelbelege z. B. von Ladecloud) und trägt eindeutige Beträge selbst
   ein; unsichere Treffer erscheinen als Vorschlag.
@@ -105,8 +112,18 @@ Alles lässt sich später unter **Fahrtenbuch → Konfigurieren** ändern.
 `neu_aufbauen`, `status` sowie `ladebelege_suchen` (mit Probelauf), `ladebelege_uebernehmen` und
 `ladebelege_erkunden` (zeigt erkannte Rechnungen, ändert nichts), `tankbelege_erkunden` (sucht Belege in
 Paperless und zeigt, was erkannt würde; ändert nichts), `tankbelege_suchen` (neue Tankbelege jetzt suchen, mit
-Probelauf) und `tankbelege_verwerfen`. Beschreibungen stehen unter
-**Entwicklerwerkzeuge → Aktionen**.
+Probelauf; mit `paperless_id` nur dieses Dokument, mit `erzwingen` auch unsicher gelesen) und `tankbelege_verwerfen`.
+Beschreibungen stehen unter **Entwicklerwerkzeuge → Aktionen**.
+
+### Entscheidungen im peBs Assistent
+
+`fahrtenbuch.assistent_offen` (Antwort) liefert die offenen Einträge in Gruppen – `tankbelege` (Belege ohne Tankung)
+und `tankzahlungen` (Abbuchungen ohne Eintrag) – je Eintrag mit `id`, `datum`, `titel`, `unter`, `betrag`,
+`hinweis`, `felder` (km, liter, betrag, datum, voll; Typ, Pflicht, Wert) und `aktionen` (eintragen, verwerfen,
+hochladen). `fahrtenbuch.assistent_entscheiden` mit `gruppe`, `id`, `aktion` (eintragen, verwerfen,
+wiederherstellen), `werte` und `trotzdem` setzt die Entscheidung um; Rückfragen zum km-Stand kommen als
+`{"ok": false, "frage": true, "fehler": "…"}`. Der Assistent zeigt so jede peBs-Integration an, die diese beiden
+Dienste anbietet.
 
 ## Daten und Datenschutz
 

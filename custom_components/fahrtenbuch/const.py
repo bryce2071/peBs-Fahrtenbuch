@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "fahrtenbuch"
 NAME = "Fahrtenbuch"
-VERSION = "1.6.0"
+VERSION = "1.7.0"
 REPO = "https://github.com/bryce2071/peBs-Fahrtenbuch"
 
 # Daten: <config>/fahrtenbuch/ (dieselben Dateien wie in der früheren Pyscript-Fassung)
@@ -32,6 +32,15 @@ TANKBELEG_SUCHE_TAGE = 3
 TANKBELEG_VORSCHLAG_TAGE = 60  # so lange bleibt ein Beleg ohne Tankung als Vorschlag
 TANKBELEG_UPLOAD_VORSCHLAG_MIN = 10  # hochgeladener Beleg ohne gespeicherte Tankung: ab dann Vorschlag
 TANKBELEG_GEPRUEFT_MAX = 500  # so viele geprüfte Paperless-Dokumente merken
+
+# Abgleich mit dem Konto (peBs Kontoauszüge) und Entscheidungen im peBs Assistent (assistent.py)
+KONTO_DOMAIN = "pebs_kontoauszuege"
+KONTO_DIENST = "buchungen"
+KONTO_KATEGORIEN = ("Mobilität/Tanken", "Mobilitaet/Tanken")  # je nach Schreibweise im Finanzguru-Export
+KONTO_TAGE = 60  # so weit zurück werden Tankzahlungen angeboten
+KONTO_CACHE_S = 300  # so lange gelten die gelesenen Abbuchungen
+KONTO_DATEI = "kontoabgleich.json"  # verworfene Abbuchungen (nur Kennung und Prüfsumme)
+KONTO_VERWORFEN_TAGE = 120  # so lange wird ein „kein Tankbeleg“ gemerkt
 
 # Anzeige
 SENSOR = "sensor.fahrtenbuch"
@@ -120,8 +129,10 @@ DIENSTE = (
     "tankbelege_erkunden",
     "tankbelege_suchen",
     "tankbelege_verwerfen",
+    "assistent_offen",
+    "assistent_entscheiden",
 )
-NUR_ANTWORT = ("status", "ladebelege_erkunden", "tankbelege_erkunden")
+NUR_ANTWORT = ("status", "ladebelege_erkunden", "tankbelege_erkunden", "assistent_offen")
 
 # Frühere Pyscript-Fassung (pyscript/fahrtenbuch.py, pyscript/ladebelege.py): solange sie läuft, wartet die Integration
 PYSCRIPT_DIENSTE = (("pyscript", "fahrtenbuch_liste"), ("pyscript", "ladebelege_suchen"))

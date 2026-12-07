@@ -440,6 +440,14 @@
         "tage": {
           "name": "Days",
           "description": "This many days back (empty = 3, the very first time 14)."
+        },
+        "paperless_id": {
+          "name": "Paperless document",
+          "description": "Only look at this document (its number in Paperless)."
+        },
+        "erzwingen": {
+          "name": "Take it anyway",
+          "description": "Take it as a fuel receipt even if it was already checked or litres and price cannot be read reliably – the values are then filled in when entering it."
         }
       }
     },
@@ -450,6 +458,46 @@
         "id": {
           "name": "ID",
           "description": "ID of the receipt, several separated by commas."
+        }
+      }
+    },
+    "assistent_offen": {
+      "name": "Open decisions",
+      "description": "Fuel receipts without a refueling and fuel payments from peBs Kontoauszüge without an entry – for peBs Assistent: entries with input fields and actions.",
+      "fields": {
+        "nur_anzahl": {
+          "name": "Count only",
+          "description": "Only the number of open entries per group."
+        },
+        "mit_verworfen": {
+          "name": "With dismissed",
+          "description": "Also dismissed fuel payments (to restore them)."
+        }
+      }
+    },
+    "assistent_entscheiden": {
+      "name": "Decide",
+      "description": "Enter a fuel receipt or fuel payment as a refueling, dismiss it or restore it.",
+      "fields": {
+        "gruppe": {
+          "name": "Group",
+          "description": "tankbelege or tankzahlungen."
+        },
+        "id": {
+          "name": "ID",
+          "description": "ID of the entry from “Open decisions”."
+        },
+        "aktion": {
+          "name": "Action",
+          "description": "eintragen (enter), verwerfen (dismiss) or wiederherstellen (restore)."
+        },
+        "werte": {
+          "name": "Values",
+          "description": "When entering: km, liter, betrag, datum (YYYY-MM-DD), voll."
+        },
+        "trotzdem": {
+          "name": "Anyway",
+          "description": "Confirm the odometer question and save anyway."
         }
       }
     }

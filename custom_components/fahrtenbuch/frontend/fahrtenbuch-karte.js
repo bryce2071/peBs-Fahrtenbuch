@@ -11,6 +11,9 @@
  *   abgelegt und Liter, €/l, Betrag (bei neuen Tankungen auch Datum und Tankstelle) in die Maske übernommen.
  *   Neue Belege in Paperless (z. B. E-Belege der Tankstellen-App) und hochgeladene Belege ohne gespeicherte Tankung
  *   stehen als Vorschläge über der Liste: antippen = Maske mit allen Werten, nur der km-Stand fehlt
+ *   Mit peBs Assistent (window.pebsAssistent): „+ Tanken“ und „Beleg hochladen“ springen in dessen Upload, neue
+ *   Tankbelege und Tankzahlungen laut Konto stehen hier nur als Hinweis – entschieden wird im Assistenten
+ *   (Dienste fahrtenbuch.assistent_offen / assistent_entscheiden); „ohne Beleg“ öffnet die Maske direkt
  * - Übersicht: Monat und gesamt, Vergleich E-Auto ↔ Verbrenner (ohne Tankungen mit dem angenommenen Verbrauch)
  * - Summen: geladene kWh und bezahlte € je Tag (Monat oben), Monat (dessen Jahr) oder Jahr – nach Ort
  *   (kostenloser Ladeort, Zuhause, Auswärts) oder nach Kosten (kostenlos, kostengünstig, teuer); Diagramm und Tabelle
@@ -24,7 +27,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.6.0";
+const FBK_VERSION = "1.7.0";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WT_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
@@ -357,6 +360,13 @@ export function belegInnenHtml(d, m) {
   const pl = !!(m && m.daten && m.daten.tankbelege && m.daten.tankbelege.paperless);
   const fehler = d.belegFehler ? `<div class="fehler">${esc(d.belegFehler)}</div>` : "";
   if (d.belegLaedt) return `<div class="beleg-text">${icon("mdi:loading", "dreht")}<span>Beleg wird hochgeladen …</span></div>`;
+  const assistent = !!(m && m.assistent);
+  if (!b && assistent) {
+    const text = d.e
+      ? "Über den peBs Assistent: Paperless liest den Beleg, dann hängt das Fahrtenbuch ihn an diese Tankung (gleiche Liter, ±1 Tag). Die Maske schließt sich dabei – Änderungen vorher speichern."
+      : "Mit Beleg geht es schneller über den peBs Assistent: Er liest Liter und Preis selbst, eingetragen wird dort. Die Maske schließt sich dabei.";
+    return `<div class="beleg-knoepfe">${knopf("beleg-assistent", "Beleg hochladen", "klein", d, "mdi:file-upload-outline")}</div><small class="beleg-erkl">${esc(text)}</small>${fehler}`;
+  }
   if (!b) {
     return `<div class="beleg-knoepfe">${dateiKnopf("kamera", "Foto vom Beleg", "mdi:camera", d.busy)}${dateiKnopf("datei", "Bild oder PDF", "mdi:paperclip", d.busy)}</div>
 <small class="beleg-erkl">${esc(pl ? "Der Beleg wird in Paperless abgelegt; Liter, Preis und Betrag kommen dann vom Beleg." : "Der Beleg wird an der Tankung gespeichert.")}</small>${fehler}`;
@@ -376,7 +386,7 @@ export function belegInnenHtml(d, m) {
   const text = `${arbeitet ? icon("mdi:loading", "dreht") : ""}<span>${esc(belegStatusText(b, neu, d.belegEingetragen))}</span>`;
   let h = `<div class="beleg-zeile${d.belegGross ? " gross" : ""}">${bild}<div class="beleg-text">${text}</div></div><div class="beleg-knoepfe">`;
   if (b.status === "fertig" && belegWeichtAb(d.f, b.werte)) h += knopf("beleg-uebernehmen", "Werte übernehmen", "haupt klein", d, "mdi:arrow-down-bold-box-outline");
-  h += dateiKnopf("datei", "Ersetzen", "mdi:swap-horizontal", d.busy) + knopf("beleg-weg", "Entfernen", "rot klein", d, "mdi:close");
+  h += (assistent ? "" : dateiKnopf("datei", "Ersetzen", "mdi:swap-horizontal", d.busy)) + knopf("beleg-weg", "Entfernen", "rot klein", d, "mdi:close");
   if (b.paperless_link) h += `<a class="btn klein" href="${esc(b.paperless_link)}" target="_blank" rel="noopener">${icon("mdi:open-in-new")}Paperless</a>`;
   return h + `</div>${fehler}`;
 }
@@ -425,11 +435,17 @@ export function hilfeTabHtml(m) {
     `Je Ladung steht auch der Verbrauch seit der letzten Ladung – ab Steckdose, also mit Ladeverlusten.`,
     `Der Balken zeigt, woher der Strom im Monat kam: Sonne, Netz zuhause, kostenlos oder unterwegs.`,
   ]);
+  if (m.tab === "tanken" && m.assistent) return hilfeHtml(m, "tanken", titel, [
+    `„Tanken“ öffnet den Upload im peBs Assistent: Foto oder PDF vom Beleg. Paperless liest ihn, das Fahrtenbuch macht daraus eine Tankung für den ${v} – eingetragen wird im Assistenten, meist fehlt nur der km-Stand. Ab der zweiten Volltankung steht hier der Verbrauch.`,
+    `Ohne Beleg: „ohne Beleg“ öffnet die Maske mit Datum, km-Stand, Litern und Preis.`,
+    `Neue Tankbelege (auch E-Belege der Tankstellen-App, alle 20 Minuten aus Paperless) und Tankzahlungen laut peBs Kontoauszüge ohne passende Tankung stehen hier nur als Hinweis. Antippen springt in den peBs Assistent: Dort trägst du sie ein oder verwirfst sie („Kein Tankbeleg“, z. B. Waschanlage oder anderes Auto) – oben im Assistenten geht es wieder hierher zurück.`,
+    `Eine Tankung antippen öffnet die Maske zum Ändern. Einen Beleg dazu lädst du dort über den Assistenten hoch – passen Liter und Tag, hängt das Fahrtenbuch ihn selbst an. Gespeicherte Tankungen ändert das Fahrtenbuch nie selbst.`,
+  ]);
   if (m.tab === "tanken") return hilfeHtml(m, "tanken", titel, [
     `„Tanken“ öffnet die Maske für den ${v}: Datum, km-Stand, Liter und Preis. Ab der zweiten Volltankung steht hier der Verbrauch.`,
     `Beleg: „Foto vom Beleg“ oder „Bild oder PDF“. Mit Paperless-ngx wird er dort abgelegt, Liter, €/l und Betrag werden gelesen und eingetragen. Gespeicherte Tankungen ändert das Fahrtenbuch nie selbst – beim Bearbeiten gibt es dafür „Werte übernehmen“.`,
     `Neue Tankbelege in Paperless (z. B. E-Belege der Tankstellen-App) prüft es alle 20 Minuten: Passt einer zu einer Tankung ohne Beleg, hängt er dort; sonst steht er hier als Vorschlag – antippen, km-Stand eintragen, speichern. Verwerfen lässt er sich auch (in Paperless bleibt er).`,
-    m.konto ? `Tankzahlungen laut peBs Kontoauszüge aus den letzten 60 Tagen ohne passende Tankung stehen oben zum Eintragen; gespeichert wird von den Kontodaten nichts.` : "",
+    m.konto ? `Tankzahlungen laut peBs Kontoauszüge aus den letzten 60 Tagen ohne passende Tankung stehen oben: antippen zum Eintragen, ✕ = kein Tankbeleg (z. B. Waschanlage oder anderes Auto). Gespeichert wird von den Kontodaten nur, was du verworfen hast.` : "",
   ]);
   if (m.tab === "uebersicht") return hilfeHtml(m, "uebersicht", titel, [
     `Für den gewählten Monat und insgesamt: Kilometer, Verbrauch und Kosten je 100 km und der Vergleich ${e} ↔ ${v} – was hätten dieselben Kilometer mit dem anderen Auto gekostet?`,
@@ -591,24 +607,29 @@ export function vorschlaegeVon(daten) {
   return Array.isArray(v) ? v : [];
 }
 
-// Tankzahlungen laut Konto (peBs Kontoauszüge), zu denen keine Tankung passt (Betrag ±5 ct, Datum ±3 Tage)
-export function kontoTankenOffen(tankungen, buchungen) {
-  const liste = (tankungen || []).map((t) => ({ tag: dParse(String(t.datum || "").slice(0, 10)), eur: Number(t.eur) }));
-  return (buchungen || [])
-    .filter((b) => b && b.betrag <= -10 && /^\d{4}-\d{2}-\d{2}/.test(String(b.datum || "")))
-    .filter((b) => !liste.some((t) => Math.abs(t.eur + b.betrag) <= 0.05 && Math.abs(t.tag - dParse(b.datum.slice(0, 10))) <= 3 * 86400000))
-    .sort((a, b) => (a.datum < b.datum ? 1 : -1));
+// Tankzahlung laut Konto ohne Tankung (aus fahrtenbuch.assistent_offen, Gruppe tankzahlungen): antippen = Maske,
+// ✕ = kein Tankbeleg (verwerfen). Nur ohne peBs Assistent – mit ihm wird dort entschieden.
+export function kontoZeileHtml(b) {
+  const tag = String(b.datum || "");
+  return `<div class="z vz" data-a="konto-tanken" data-id="${esc(b.id)}" role="button" tabindex="0">
+  <div class="zt"><b>${esc(tag.slice(8, 10))}.${esc(tag.slice(5, 7))}.</b><span>${esc(tag.slice(0, 4))}</span></div>
+  <div class="zm">
+    <div class="z1"><span class="weg">${esc(b.titel || "Tankstelle")}</span></div>
+    <div class="z3">${esc(b.unter || "")}</div>
+  </div>
+  <div class="zr">${esc(eur(b.betrag))}</div>
+  <button class="icon" data-a="konto-weg" data-id="${esc(b.id)}" title="Kein Tankbeleg – verwerfen" aria-label="Kein Tankbeleg – verwerfen">${icon("mdi:close")}</button>
+</div>`;
 }
 
-export function kontoZeileHtml(b) {
-  return `<div class="z vz" data-a="konto-tanken" data-id="${esc(b.id)}" role="button" tabindex="0">
-  <div class="zt"><b>${esc(b.datum.slice(8, 10))}.${esc(b.datum.slice(5, 7))}.</b><span>${esc(b.datum.slice(0, 4))}</span></div>
-  <div class="zm">
-    <div class="z1"><span class="weg">${esc(b.gegenpartei || "Tankstelle")}</span></div>
-    <div class="z3">${esc(b.konto || "")}</div>
-  </div>
-  <div class="zr">${esc(eur(-b.betrag))}</div>
-</div>`;
+// Hinweis, der in den peBs Assistent springt (dort wird entschieden)
+export function sprungHtml(a, ic, text, art = "") {
+  return `<div class="vorschlaege sprung${art ? " " + art : ""}" data-a="${a}" role="button" tabindex="0"><div class="v-kopf">${icon(ic)}<span>${esc(text)}</span>${icon("mdi:chevron-right", "sprung-pfeil")}</div></div>`;
+}
+
+// Zahl offener Einträge im Tab „Tanken“ (Belege ohne Tankung und Tankzahlungen ohne Eintrag)
+export function tankenOffen(m) {
+  return vorschlaegeVon(m.daten).length + (m.konto ? Number(m.konto.anzahl) || 0 : 0);
 }
 
 // Vorschlag: Beleg ohne Tankung (aus Paperless oder hochgeladen, aber nicht gespeichert)
@@ -633,19 +654,25 @@ export function tankenHtml(m) {
   const liste = d.tankungen || [];
   const g = d.summe_gesamt.astra || {};
   const vorschlaege = vorschlaegeVon(d);
-  let html = `<div class="leiste"><button class="knopf" data-a="tanken-neu">${icon("mdi:plus")}Tanken</button>`;
+  const a = !!m.assistent;
+  let html = `<div class="leiste"><button class="knopf" data-a="tanken-neu"${a ? ' title="Beleg hochladen – der peBs Assistent liest Liter und Preis"' : ""}>${icon("mdi:plus")}Tanken</button>`;
+  if (a) html += `<button class="link-knopf" data-a="tanken-ohne" title="Tankung ohne Beleg eintragen">ohne Beleg</button>`;
   if (istZahl(g.l100)) html += `<span class="klein">gesamt ${esc(zahl(g.l100, 1))}${NB}l/100${NB}km · ${esc(zahl(g.eur100, 2))}${NB}€/100${NB}km</span>`;
   html += `</div>`;
   if (vorschlaege.length) {
     const titel = vorschlaege.length === 1 ? "Neuer Tankbeleg" : `${vorschlaege.length} neue Tankbelege`;
-    html += `<div class="vorschlaege"><div class="v-kopf">${icon("mdi:receipt-text-plus-outline")}<span>${esc(titel)} – antippen, km-Stand eintragen, speichern</span></div>${vorschlaege.map(vorschlagZeileHtml).join("")}</div>`;
+    if (a) html += sprungHtml("assistent-belege", "mdi:receipt-text-plus-outline", `${titel} ohne Tankung – antippen zum Eintragen (km-Stand)`);
+    else html += `<div class="vorschlaege"><div class="v-kopf">${icon("mdi:receipt-text-plus-outline")}<span>${esc(titel)} – antippen, km-Stand eintragen, speichern</span></div>${vorschlaege.map(vorschlagZeileHtml).join("")}</div>`;
   }
-  if (m.konto && m.konto.length) {
-    const titel = m.konto.length === 1 ? "Eine Tankzahlung" : `${m.konto.length} Tankzahlungen`;
-    html += `<details class="vorschlaege konto"><summary class="v-kopf">${icon("mdi:bank-outline")}<span>${esc(titel)} laut Konto ohne Eintrag (letzte 60 Tage) – antippen zum Eintragen</span></summary>${m.konto.map(kontoZeileHtml).join("")}<div class="klein">Aus „peBs Kontoauszüge“. Getankt für ein anderes Auto? Dann einfach nicht eintragen – nach 60 Tagen verschwindet die Zahlung von hier.</div></details>`;
+  const kz = m.konto ? Number(m.konto.anzahl) || 0 : 0;
+  if (kz) {
+    const titel = kz === 1 ? "Eine Tankzahlung" : `${kz} Tankzahlungen`;
+    if (a) html += sprungHtml("assistent-zahlungen", "mdi:bank-outline", `${titel} laut Konto ohne Eintrag (letzte 60 Tage) – antippen zum Entscheiden`, "konto");
+    else if (m.konto.eintraege) html += `<details class="vorschlaege konto"><summary class="v-kopf">${icon("mdi:bank-outline")}<span>${esc(titel)} laut Konto ohne Eintrag (letzte 60 Tage) – antippen zum Eintragen</span></summary>${m.konto.eintraege.map(kontoZeileHtml).join("")}<div class="klein">Aus „peBs Kontoauszüge“. Getankt für ein anderes Auto, Waschanlage oder Shop? ✕ = kein Tankbeleg – die Zahlung verschwindet von hier.</div></details>`;
   }
   if (!liste.length) {
-    return `${html}<div class="leer">Noch keine Tankung eingetragen.<br>Beim Tanken Liter, km-Stand und Preis eintragen – ab der zweiten Volltankung steht hier der Verbrauch.</div>`;
+    const wie = a ? "Beim Tanken „+ Tanken“ antippen und den Beleg fotografieren" : "Beim Tanken Liter, km-Stand und Preis eintragen";
+    return `${html}<div class="leer">Noch keine Tankung eingetragen.<br>${wie} – ab der zweiten Volltankung steht hier der Verbrauch.</div>`;
   }
   return html + `<div class="klein liste-info">alle Tankungen (${esc(NAMEN.v)})</div>` + liste.map(tankungZeileHtml).join("");
 }
@@ -1028,7 +1055,7 @@ export function karteHtml(m) {
 ${offen}${status}
 ${d ? kachelnHtml(m) : ""}
 ${d ? hilfeAllgemeinHtml(m) : ""}
-<div class="tabs" role="tablist">${TABS.map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" class="${m.tab === k ? "an" : ""}" aria-selected="${m.tab === k}">${n}${k === "tanken" && vorschlaegeVon(d).length ? `<span class="tab-zahl">${vorschlaegeVon(d).length}</span>` : ""}</button>`).join("")}</div>
+<div class="tabs" role="tablist">${TABS.map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" class="${m.tab === k ? "an" : ""}" aria-selected="${m.tab === k}">${n}${k === "tanken" && d && tankenOffen(m) ? `<span class="tab-zahl">${tankenOffen(m)}</span>` : ""}</button>`).join("")}</div>
 <div class="inhalt${m.laedt && d && d.monat !== m.monat ? " alt" : ""}">${d ? hilfeTabHtml(m) : ""}${inhalt}</div>
 </ha-card>`;
 }
@@ -1322,6 +1349,11 @@ ha-card { padding: 10px 12px 10px; }
 .vorschlaege.konto .v-kopf ha-icon { color: var(--info-color, #039be5); }
 .v-kopf ha-icon { --mdc-icon-size: 18px; color: var(--accent-color, #ff9800); flex: none; }
 .vz { align-items: center; background: var(--card-background-color, var(--ha-card-background, #fff)); }
+.vorschlaege.sprung { cursor: pointer; padding: 8px 8px; }
+.vorschlaege.sprung .v-kopf { padding: 0 2px; }
+.vorschlaege.sprung:hover, .vorschlaege.sprung:focus-visible { filter: brightness(.97); outline: none; }
+.vorschlaege.sprung .v-kopf ha-icon.sprung-pfeil { margin-left: auto; color: var(--secondary-text-color); }
+.link-knopf { border: 0; background: none; padding: 4px 2px; font: inherit; font-size: .9em; color: var(--primary-color); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .vz .icon { flex: none; }
 .klein { font-size: .84em; color: var(--secondary-text-color); }
 .leer { color: var(--secondary-text-color); padding: 20px 8px; text-align: center; line-height: 1.6; }
@@ -1636,7 +1668,10 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         if (document.visibilityState === "visible" && this._hass && this._daten) this._laden();
       };
       document.addEventListener("visibilitychange", this._sichtbar);
-      if (this._hass && this._daten) this._laden();
+      if (this._hass && this._daten) {
+        this._laden();
+        this._offenLaden(true); // z. B. zurück aus dem peBs Assistent: dort Entschiedenes gleich zeigen
+      }
     }
 
     disconnectedCallback() {
@@ -1679,7 +1714,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         this._daten = antwort;
         this._monat = antwort.monat;
         this._fehler = "";
-        this._kontoLaden();
+        this._offenLaden();
       } catch (err) {
         if (nr !== this._ladeNr) return;
         this._fehler = "Fahrtenbuch nicht erreichbar: " + fehlerText(err);
@@ -1703,43 +1738,86 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         meldung: this._meldung,
         offen: this._offen || (st ? "" : (this._daten && this._daten.offen) || ""),
         annahme: Number.isFinite(this._annahme) ? this._annahme : null,
-        konto: this._konto ? kontoTankenOffen(this._daten && this._daten.tankungen, this._konto.buchungen) : null,
+        konto: this._kontoModell(),
+        assistent: this._assistentDa(),
         hilfeOffen: this._hilfeOffen,
       };
     }
 
-    // Tankzahlungen der letzten 60 Tage aus „peBs Kontoauszüge“ (falls installiert), höchstens alle 15 Minuten
-    async _kontoLaden() {
+    // peBs Assistent installiert und seine Karte geladen (window.pebsAssistent)? Dann wird dort hochgeladen und
+    // entschieden; ist er nicht erreichbar (z. B. keine Karte auf einem Dashboard), bleibt alles hier.
+    _assistentDa() {
       const h = this._hass;
-      if (!h || !h.services || !h.services.pebs_kontoauszuege || !h.services.pebs_kontoauszuege.buchungen) return;
-      if (this._kontoLaeuft || (this._konto && Date.now() - this._konto.zeit < 15 * 60000)) return;
-      this._kontoLaeuft = true;
-      const von = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
-      const gesehen = new Map();
+      return !this._assistentAus && !!(window.pebsAssistent && h && h.services && h.services.pebs_assistent);
+    }
+
+    _kontoModell() {
+      const o = this._offenDaten;
+      if (!o || !o.konto) return null;
+      const gruppe = (o.gruppen || []).find((g) => g.key === "tankzahlungen");
+      return { anzahl: (o.anzahl && o.anzahl.tankzahlungen) || 0, eintraege: gruppe ? gruppe.eintraege || [] : null };
+    }
+
+    // Offene Tankbelege und Tankzahlungen (fahrtenbuch.assistent_offen) – mit Assistent nur die Zahlen, ohne ihn die
+    // Liste der Zahlungen zum Eintragen hier; höchstens alle 30 Sekunden, nach eigenen Änderungen sofort
+    async _offenLaden(frisch = false) {
+      const h = this._hass;
+      if (!h || !h.services || !h.services.fahrtenbuch || !h.services.fahrtenbuch.assistent_offen) return;
+      if (this._offenLaeuft || (!frisch && this._offenDaten && Date.now() - this._offenDaten.zeit < 30000)) return;
+      this._offenLaeuft = true;
       try {
-        for (const kategorie of ["Mobilitaet/Tanken", "Mobilität/Tanken"]) {
-          const res = await h.callWS({ type: "call_service", domain: "pebs_kontoauszuege", service: "buchungen", service_data: { kategorie, von, richtung: "aus", pro_seite: 300, umbuchungen: false }, return_response: true });
-          for (const b of (res && res.response && res.response.buchungen) || []) gesehen.set(b.id, b);
-        }
-        this._konto = { buchungen: [...gesehen.values()], zeit: Date.now() };
+        const res = await this._dienst("assistent_offen", this._assistentDa() ? { nur_anzahl: true } : {});
+        this._offenDaten = res && res.ok ? { ...res, zeit: Date.now() } : null;
       } catch (err) {
-        this._konto = null;
+        this._offenDaten = null;
       } finally {
-        this._kontoLaeuft = false;
+        this._offenLaeuft = false;
       }
       this._render();
+    }
+
+    // In den peBs Assistent springen (Upload oder Entscheidungen), mit Link zurück hierher
+    async _zumAssistenten(auftrag) {
+      let ok = false;
+      try {
+        ok = await window.pebsAssistent.oeffnen(this._hass, {
+          zurueck: location.pathname + location.search,
+          zurueckText: "Zurück zur Tankbelege-Übersicht",
+          herkunft: "Fahrtenbuch › Tanken",
+          ...auftrag,
+        });
+      } catch (err) {
+        ok = false;
+      }
+      if (ok) return true;
+      this._assistentAus = true;
+      this._melden("peBs Assistent nicht erreichbar – eingetragen wird hier.");
+      this._offenLaden(true);
+      return false;
     }
 
     // Tankzahlung laut Konto eintragen: Datum, Betrag und Tankstelle vorbelegt, Liter und km-Stand fehlen noch
     _dialogKonto(b) {
       this._dialogTanken(null);
       const f = this._dlg.f;
-      f.datum = b.datum.slice(0, 10);
+      f.datum = String(b.datum || "").slice(0, 10) || f.datum;
       f.datumGetippt = true;
-      f.betrag = feldWert(-b.betrag);
-      f.betragGetippt = true;
-      if (b.gegenpartei) f.notiz = b.gegenpartei;
+      if (istZahl(b.betrag)) {
+        f.betrag = feldWert(b.betrag);
+        f.betragGetippt = true;
+      }
+      if (b.titel) f.notiz = b.titel;
       this._dialogRender(true);
+    }
+
+    async _kontoVerwerfen(id) {
+      try {
+        const r = await this._dienst("assistent_entscheiden", { gruppe: "tankzahlungen", id, aktion: "verwerfen" });
+        this._melden(r && r.ok ? r.text || "Verworfen" : "Nicht verworfen: " + ((r && r.fehler) || "unbekannter Fehler"));
+      } catch (err) {
+        this._melden("Nicht verworfen: " + fehlerText(err));
+      }
+      this._offenLaden(true);
     }
 
     _tz() {
@@ -1805,14 +1883,22 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         const t = ((d && d.tankungen) || []).find((x) => x.id === id);
         if (t) this._dialogTanken(t);
       } else if (a === "tanken-neu") {
+        if (this._assistentDa()) this._zumAssistenten({ ansicht: "hochladen", ziel: "fahrtenbuch", titel: "Tankbeleg hochladen" }).then((ok) => ok || this._dialogTanken(null));
+        else this._dialogTanken(null);
+      } else if (a === "tanken-ohne") {
         this._dialogTanken(null);
+      } else if (a === "assistent-zahlungen" || a === "assistent-belege") {
+        this._zumAssistenten({ ansicht: "entscheiden", ziel: "fahrtenbuch", gruppe: a === "assistent-belege" ? "tankbelege" : "tankzahlungen" });
+      } else if (a === "konto-weg") {
+        this._kontoVerwerfen(id);
       } else if (a === "vorschlag") {
         const v = vorschlaegeVon(d).find((x) => x.id === id);
         if (v) this._dialogVorschlag(v);
       } else if (a === "vorschlag-weg") {
         this._vorschlagVerwerfen(id);
       } else if (a === "konto-tanken") {
-        const b = ((this._konto && this._konto.buchungen) || []).find((x) => x.id === id);
+        const k = this._kontoModell();
+        const b = ((k && k.eintraege) || []).find((x) => x.id === id);
         if (b) this._dialogKonto(b);
       }
     }
@@ -2064,7 +2150,12 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       const v = el.dataset.v;
       if (d.busy || el.disabled) return;
       if (a === "zu") this._dialogZu();
-      else if (a === "fahrer") {
+      else if (a === "beleg-assistent") {
+        const t = d.e;
+        const titel = t ? `Tankbeleg zur Tankung vom ${datumKurz(t.datum)}` : "Tankbeleg hochladen";
+        this._dialogZu();
+        this._zumAssistenten({ ansicht: "hochladen", ziel: "fahrtenbuch", titel });
+      } else if (a === "fahrer") {
         d.f.fahrer = d.f.fahrer === v ? "" : v;
         this._dialogRender(false);
       } else if (a === "speichern") this._speichern();

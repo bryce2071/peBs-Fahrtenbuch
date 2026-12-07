@@ -8,6 +8,8 @@ Aufbau
 - Optional: Ladepreise für Ladungen unterwegs aus Laderechnungen im Gmail-Postfach (über die IMAP-Integration).
 - Tankbelege: Foto oder PDF an eine Tankung hängen; mit der Integration Paperless-ngx wird er dort abgelegt und
   ausgelesen (Liter, €/l, Betrag) – siehe tankbelege_ablauf.py.
+- Entscheidungen für den peBs Assistent: Tankbelege ohne Tankung und Tankzahlungen laut peBs Kontoauszüge ohne
+  Eintrag – eintragen oder verwerfen (assistent.py, konto.py).
 - Karte ``custom:fahrtenbuch-karte`` (wird automatisch geladen), Sensoren ``sensor.fahrtenbuch`` …
 - Daten: ``<config>/fahrtenbuch/`` – dieselben Dateien wie in der früheren Pyscript-Fassung.
 """
@@ -27,7 +29,7 @@ from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 
-from . import tankbelege_ablauf
+from . import assistent, tankbelege_ablauf
 from .belege_ablauf import Ladebelege
 from .const import DIENSTE, DOMAIN, KARTE_URL, NUR_ANTWORT, PYSCRIPT_DIENSTE, STATIC_URL
 from .kern import FahrtenbuchKern
@@ -86,6 +88,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: FahrtenbuchConfigEntry) 
     kern.tankbelege = tankbelege_ablauf.Tankbelege(kern)
     entry.async_on_unload(kern.tankbelege.async_stop)
     await kern.tankbelege.async_start()
+    kern.entscheidungen = assistent.Entscheidungen(kern)
+    await kern.entscheidungen.async_start()
     entry.runtime_data = kern
     entry.async_on_unload(lambda: _frontend_abmelden(hass))
     await _frontend_anmelden(hass)

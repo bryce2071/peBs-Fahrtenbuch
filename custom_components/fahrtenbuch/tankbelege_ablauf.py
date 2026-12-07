@@ -392,8 +392,14 @@ class Tankbelege:
 
     # ------------------------------------------------------------ Neue Tankbelege in Paperless finden
 
-    async def suchen(self, probelauf: bool = False, tage: int | None = None) -> dict[str, Any]:
-        """Neue Dokumente in Paperless lesen: an passende Tankung hängen oder als Tankung vorschlagen."""
+    async def suchen(
+        self, probelauf: bool = False, tage: int | None = None, paperless_id: int | None = None, erzwingen: bool = False
+    ) -> dict[str, Any]:
+        """Neue Dokumente in Paperless lesen: an passende Tankung hängen oder als Tankung vorschlagen.
+
+        paperless_id: nur dieses Dokument ansehen (z. B. vom peBs Assistent); erzwingen: auch übernehmen, wenn es
+        schon geprüft ist oder Liter und Preis nicht sicher lesbar sind – der Nutzer bzw. die Auswertung sagt, dass es
+        ein Tankbeleg ist; die Werte trägt er dann selbst ein."""
         z = self.paperless()
         if z is None:
             return {"ok": False, "fehler": "Die Integration Paperless-ngx ist nicht eingerichtet."}
@@ -406,7 +412,10 @@ class Tankbelege:
             sitzung = async_get_clientsession(self.hass, verify_ssl=z["ssl"])
             kopf = {"Authorization": f"Token {z['token']}", "Accept": "application/json"}
             try:
-                dokumente = await self._dokumente_seit(z, sitzung, kopf, jetzt - datetime.timedelta(days=tage))
+                if paperless_id is not None:
+                    dokumente = [await self._dokument(z, sitzung, kopf, paperless_id)]
+                else:
+                    dokumente = await self._dokumente_seit(z, sitzung, kopf, jetzt - datetime.timedelta(days=tage))
             except PaperlessFehler as err:
                 return {"ok": False, "fehler": str(err)}
             geprueft = set(self.suche["geprueft"])
@@ -423,17 +432,17 @@ class Tankbelege:
                 if pid in bekannt:
                     eintrag["aktion"] = "schon im Fahrtenbuch"
                     continue
-                if pid in geprueft:
+                if pid in geprueft and not erzwingen:
                     eintrag["aktion"] = "schon geprüft"
                     continue
-                if titel.startswith(EIGENER_TITEL):
+                if titel.startswith(EIGENER_TITEL) and not erzwingen:
                     eintrag["aktion"] = "selbst hochgeladen"
                     if not probelauf:
                         self._geprueft(pid)
                     continue
                 werte = tankbelege.werte_lesen(str(d.get("content") or ""), jetzt.date())
                 eintrag["werte"] = werte
-                if not werte.get("sicher"):
+                if not werte.get("sicher") and not erzwingen:
                     eintrag["aktion"] = "kein Tankbeleg"
                     if not probelauf:
                         self._geprueft(pid)
@@ -463,7 +472,8 @@ class Tankbelege:
                     neu += 1
                     eintrag["aktion"] = "als Tankung vorgeschlagen"
             if not probelauf:
-                self.suche["seit"] = jetzt.isoformat(timespec="seconds")
+                if paperless_id is None:  # ein einzelnes Dokument verschiebt den Suchstand nicht
+                    self.suche["seit"] = jetzt.isoformat(timespec="seconds")
                 await self._speichern()
                 if angehaengt:
                     await self.kern._nach_aenderung()
@@ -510,6 +520,23 @@ class Tankbelege:
             if len(liste) < 25 or not (isinstance(antwort, dict) and antwort.get("next")):
                 break
         return alle
+
+    async def _dokument(self, z: dict[str, Any], sitzung: Any, kopf: dict[str, str], pid: int) -> dict[str, Any]:
+        """Ein Dokument aus Paperless (mit Text)."""
+        try:
+            async with sitzung.get(
+                f"{z['url']}{PL_DOKUMENTE}{int(pid)}/", params={}, headers=kopf, timeout=aiohttp.ClientTimeout(total=60)
+            ) as r:
+                if r.status == 404:
+                    raise PaperlessFehler(f"Das Dokument {int(pid)} gibt es in Paperless nicht (mehr).")
+                if r.status >= 400:
+                    raise PaperlessFehler(tankbelege.http_fehler(r.status, await r.text()))
+                antwort = await r.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError, ValueError) as err:
+            raise PaperlessFehler(f"Paperless nicht erreichbar ({str(err)[:100]}).") from err
+        if not isinstance(antwort, dict) or tankbelege._dok_id(antwort.get("id")) is None:
+            raise PaperlessFehler(f"Paperless hat zum Dokument {int(pid)} keine Daten geliefert.")
+        return antwort
 
     def _passende_tankung(self, datum: str, werte: dict[str, Any]) -> dict[str, Any] | None:
         """Tankung am selben Tag (±1) mit denselben Litern oder None."""
@@ -727,9 +754,14 @@ class Tankbelege:
             return await self._erkunden(daten)
         if name == "tankbelege_suchen":
             tage = daten.get("tage")
+            pid = tankbelege._dok_id(daten.get("paperless_id")) if daten.get("paperless_id") not in (None, "") else None
+            if daten.get("paperless_id") not in (None, "") and pid is None:
+                return {"ok": False, "fehler": "paperless_id muss die Nummer eines Paperless-Dokuments sein."}
             return await self.suchen(
                 probelauf=logik._ja(daten.get("probelauf", False)),
                 tage=max(1, min(60, int(logik._zahl(tage, 3)))) if tage not in (None, "") else None,
+                paperless_id=pid,
+                erzwingen=logik._ja(daten.get("erzwingen", False)),
             )
         if name == "tankbelege_verwerfen":
             roh = daten.get("id")
