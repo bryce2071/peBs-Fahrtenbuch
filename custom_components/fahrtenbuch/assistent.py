@@ -3,12 +3,16 @@ Konto ohne Eintrag.
 
 - ``fahrtenbuch.assistent_offen`` – was offen ist, je Gruppe mit Einträgen, Eingabefeldern und Aktionen
   (``nur_anzahl``: nur die Zahlen, ``mit_verworfen``: auch verworfene Tankzahlungen zum Wiederherstellen).
-- ``fahrtenbuch.assistent_entscheiden`` – ``gruppe``, ``id``, ``aktion`` (eintragen, verwerfen, wiederherstellen),
-  ``werte`` (km, liter, betrag, datum, voll) und ``trotzdem`` (Rückfrage zum km-Stand bestätigt).
+- ``fahrtenbuch.assistent_entscheiden`` – ``gruppe``, ``id``, ``aktion`` (eintragen, verwerfen, wiederherstellen,
+  regel, regel_nein, regel_loeschen), ``werte`` (km, liter, betrag, datum, voll; bei regel: wer, bis) und
+  ``trotzdem`` (Rückfrage zum km-Stand bestätigt).
+- Regeln: Zahlungen an einen Empfänger bis zu einem Betrag gelten als „kein Tankbeleg“ (Waschanlage, Shop …).
+  Sind mehrere kleine Zahlungen an denselben Empfänger offen, steht ein Vorschlag (Eintrag mit ``art: vorschlag``)
+  oben in der Gruppe tankzahlungen; Regeln selbst stehen unter „Verworfen“ zum Löschen.
 
 Der Assistent zeigt die Gruppen an einer Stelle mit allen anderen Aufgaben; Aufbau der Antwort siehe README
 („Entscheidungen im peBs Assistent“). Kontodaten speichert das Fahrtenbuch nicht – nur, welche Abbuchungen
-verworfen wurden (Kennung und Prüfsumme), in ``kontoabgleich.json``.
+verworfen wurden (Kennung und Prüfsumme), dazu die Regeln, in ``kontoabgleich.json``.
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ import asyncio
 import datetime
 import json
 import logging
+import secrets
 import time
 from typing import Any
 
@@ -39,6 +44,8 @@ _LOGGER = logging.getLogger(__name__)
 
 GRUPPE_BELEGE = "tankbelege"
 GRUPPE_ZAHLUNGEN = "tankzahlungen"
+REGEL_VORSCHLAG = "regel:"  # Kennung eines Vorschlags: regel:<Empfänger normiert>
+REGEL_IST = "regel-ist:"  # Kennung einer angelegten Regel
 
 
 def _eur(x: Any) -> str:
@@ -56,6 +63,9 @@ class Entscheidungen:
         self.kern = kern
         self.hass: HomeAssistant = kern.hass
         self.verworfen: list[dict[str, Any]] = []
+        self.regeln: list[dict[str, Any]] = []  # {"id", "wer" (wie eingegeben), "bis", "zeit"}
+        self.ausnahmen: list[dict[str, Any]] = []  # trotz Regel wiederhergestellt: {"id", "schluessel", "zeit"}
+        self.abgelehnt: list[str] = []  # Empfänger, für die keine Regel vorgeschlagen werden soll (normiert)
         self._bank: dict[str, Any] | None = None  # {"zeit": monotonic, "buchungen": [...]} – nur im Speicher
         self.konto_fehler = ""
         self._bank_sperre = asyncio.Lock()
@@ -69,17 +79,32 @@ class Entscheidungen:
     async def async_start(self) -> None:
         daten = await self.hass.async_add_executor_job(speicher.json_lesen, self._datei())
         roh = daten.get("verworfen") if isinstance(daten.get("verworfen"), list) else []
-        self.verworfen = [
+        self.verworfen = self._kennungen(roh)
+        self.ausnahmen = self._kennungen(daten.get("ausnahmen"))
+        self.regeln = [
+            {"id": str(r.get("id")), "wer": str(r.get("wer") or "")[:60], "bis": float(konto.zahl(r.get("bis")) or 0),
+             "zeit": str(r.get("zeit") or "")}
+            for r in (daten.get("regeln") if isinstance(daten.get("regeln"), list) else [])
+            if isinstance(r, dict) and r.get("id") and konto.norm(r.get("wer")) and (konto.zahl(r.get("bis")) or 0) > 0
+        ]
+        self.abgelehnt = [str(x) for x in (daten.get("abgelehnt") if isinstance(daten.get("abgelehnt"), list) else [])
+                          if str(x).strip()][:200]
+
+    @staticmethod
+    def _kennungen(roh: Any) -> list[dict[str, str]]:
+        return [
             {"id": str(v.get("id") or ""), "schluessel": str(v.get("schluessel") or ""), "zeit": str(v.get("zeit") or "")}
-            for v in roh
+            for v in (roh if isinstance(roh, list) else [])
             if isinstance(v, dict) and (v.get("id") or v.get("schluessel"))
         ]
 
     async def _speichern(self) -> None:
         grenze = (logik._jetzt() - datetime.timedelta(days=KONTO_VERWORFEN_TAGE)).isoformat(timespec="seconds")
         self.verworfen = [v for v in self.verworfen if not v.get("zeit") or v["zeit"] >= grenze]
+        self.ausnahmen = [v for v in self.ausnahmen if not v.get("zeit") or v["zeit"] >= grenze]
         async with self._schreiben:
-            text = json.dumps({"version": 1, "verworfen": self.verworfen}, ensure_ascii=False, indent=1)
+            text = json.dumps({"version": 1, "verworfen": self.verworfen, "regeln": self.regeln,
+                               "ausnahmen": self.ausnahmen, "abgelehnt": self.abgelehnt}, ensure_ascii=False, indent=1)
             await self.hass.async_add_executor_job(speicher.daten_schreiben_einfach, self._datei(), text)
 
     # ------------------------------------------------------------ Kontodaten (peBs Kontoauszüge)
@@ -121,7 +146,9 @@ class Entscheidungen:
         tb = self.kern.tankbelege
         belege = tb.vorschlaege() if tb is not None else []
         buchungen = await self.buchungen()
-        z = konto.zuordnen(buchungen or [], logik._DB.get("tankungen") or [], belege, self.verworfen)
+        z = konto.zuordnen(buchungen or [], logik._DB.get("tankungen") or [], belege, self.verworfen, self.regeln,
+                           self.ausnahmen)
+        z["vorschlaege"] = konto.regel_vorschlaege(z["offen"], self.regeln, self.abgelehnt)
         return {"belege": belege, "buchungen": buchungen, **z}
 
     async def offen(self, nur_anzahl: bool = False, mit_verworfen: bool = False) -> dict[str, Any]:
@@ -139,6 +166,7 @@ class Entscheidungen:
             "paperless": paperless,
             "anzahl": anzahl,
             "verworfen_anzahl": len(lage["verworfen"]),
+            "regeln": len(self.regeln),
         }
         if nur_anzahl:
             return aus
@@ -170,12 +198,15 @@ class Entscheidungen:
                          f"{self.kern.name_v} eintragen – dafür Liter und km-Stand – oder „Kein Tankbeleg“, z. B. Waschanlage, Shop "
                          f"oder ein anderes Auto. Verworfenes lässt sich wiederherstellen."),
                 "leer": f"Alle Tankzahlungen der letzten {KONTO_TAGE} Tage sind eingetragen oder verworfen.",
-                "eintraege": [self._zahlung_eintrag(b, letzt) for b in lage["offen"]],
+                "eintraege": [self._vorschlag_eintrag(v) for v in lage["vorschlaege"]]
+                + [self._zahlung_eintrag(b, letzt) for b in lage["offen"]],
             }
             if self.konto_fehler:
                 gruppe["fehler"] = self.konto_fehler
             if mit_verworfen:
-                gruppe["verworfen"] = [self._zahlung_eintrag(b, letzt, verworfen=True) for b in lage["verworfen"]]
+                gruppe["verworfen"] = [self._regel_eintrag(r, lage) for r in self.regeln] + [
+                    self._zahlung_eintrag(b, letzt, verworfen=True, regel=lage["per_regel"].get(str(b["id"])))
+                    for b in lage["verworfen"]]
             gruppen.append(gruppe)
         aus["gruppen"] = gruppen
         return aus
@@ -238,13 +269,53 @@ class Entscheidungen:
             ],
         }
 
+    @staticmethod
+    def _regel_text(r: dict[str, Any]) -> str:
+        return f"„{r.get('wer')}“ bis {_eur(r.get('bis') or 0)}"
+
+    def _vorschlag_eintrag(self, v: dict[str, Any]) -> dict[str, Any]:
+        spanne = _eur(v["von"]) if abs(v["von"] - v["hoechst"]) < 0.005 else f"{_eur(v['von'])} bis {_eur(v['hoechst'])}"
+        return {
+            "id": f"{REGEL_VORSCHLAG}{v['key']}",
+            "art": "vorschlag",
+            "datum": "",
+            "titel": f"Regel für „{v['name']}“?",
+            "unter": f"{v['anzahl']} kleine Zahlungen ({spanne}) – künftig automatisch „Kein Tankbeleg“",
+            "betrag": None,
+            "hinweis": "Gilt auch für die offenen Zahlungen; einzelne holst du unter „Verworfen“ zurück.",
+            "felder": [
+                {"key": "wer", "name": "Empfänger enthält", "typ": "text", "pflicht": True, "wert": v["name"]},
+                {"key": "bis", "name": "bis Betrag", "typ": "zahl", "einheit": "€", "pflicht": True, "schritt": 0.01,
+                 "min": 0.01, "max": konto.REGEL_MAX_BIS, "wert": v["bis"],
+                 "hinweis": "höhere Zahlungen bleiben zum Entscheiden"},
+            ],
+            "aktionen": [
+                {"key": "regel", "name": "Regel anlegen", "icon": "mdi:filter-check-outline", "formular": True,
+                 "haupt": True},
+                {"key": "regel_nein", "name": "Nein danke", "icon": "mdi:close"},
+            ],
+        }
+
+    def _regel_eintrag(self, r: dict[str, Any], lage: dict[str, Any]) -> dict[str, Any]:
+        n = sum(1 for x in lage["per_regel"].values() if x.get("id") == r["id"])
+        return {
+            "id": f"{REGEL_IST}{r['id']}",
+            "art": "regel",
+            "datum": "",
+            "titel": f"Regel: {self._regel_text(r)} ist kein Tankbeleg",
+            "unter": f"{n} {'Zahlung' if n == 1 else 'Zahlungen'} der letzten {KONTO_TAGE} Tage danach verworfen",
+            "betrag": None,
+            "aktionen": [{"key": "regel_loeschen", "name": "Regel löschen", "icon": "mdi:delete-outline",
+                          "frage": "Regel löschen? Was sie verworfen hat, steht dann wieder zum Entscheiden da."}],
+        }
+
     def _zahlung_eintrag(self, b: dict[str, Any], letzt: tuple[int, str] | None,
-                         verworfen: bool = False) -> dict[str, Any]:
+                         verworfen: bool = False, regel: dict[str, Any] | None = None) -> dict[str, Any]:
         eintrag: dict[str, Any] = {
             "id": str(b["id"]),
             "datum": str(b.get("datum") or "")[:10],
             "titel": str(b.get("gegenpartei") or "Tankstelle"),
-            "unter": str(b.get("konto") or ""),
+            "unter": str(b.get("konto") or "") + (f" · per Regel {self._regel_text(regel)}" if regel else ""),
             "betrag": konto.betrag_von(b),
         }
         if verworfen:
@@ -312,7 +383,47 @@ class Entscheidungen:
             daten["preis_l"] = w["preis_l"]
         return await self._tanken(daten)
 
+    async def _regel(self, rid: str, aktion: str, werte: dict[str, Any]) -> dict[str, Any]:
+        if rid.startswith(REGEL_IST):
+            if aktion != "regel_loeschen":
+                return {"ok": False, "fehler": f"Unbekannte Aktion „{aktion}“."}
+            r = next((x for x in self.regeln if x["id"] == rid.removeprefix(REGEL_IST)), None)
+            if r is None:
+                return {"ok": False, "fehler": "Diese Regel gibt es nicht mehr."}
+            self.regeln.remove(r)
+            await self._speichern()
+            return {"ok": True, "text": f"Regel {self._regel_text(r)} gelöscht – was sie verworfen hat, steht wieder "
+                                        f"zum Entscheiden da."}
+        key = rid.removeprefix(REGEL_VORSCHLAG)
+        if aktion == "regel_nein":
+            if key and key not in self.abgelehnt:
+                self.abgelehnt.append(key)
+                await self._speichern()
+            return {"ok": True, "text": "Gut – dafür schlage ich keine Regel mehr vor."}
+        if aktion != "regel":
+            return {"ok": False, "fehler": f"Unbekannte Aktion „{aktion}“."}
+        wer = str(werte.get("wer") or "").strip()[:60]
+        bis = konto.zahl(werte.get("bis"))
+        if len(konto.norm(wer)) < 2:
+            return {"ok": False, "fehler": "Bitte den Empfänger angeben (mindestens 2 Buchstaben)."}
+        if bis is None or bis <= 0:
+            return {"ok": False, "fehler": "Bitte den Höchstbetrag angeben."}
+        if bis > konto.REGEL_MAX_BIS:
+            return {"ok": False, "fehler": f"Höchstens {_eur(konto.REGEL_MAX_BIS)} – sonst verschwänden echte "
+                                          f"Tankungen."}
+        regel = {"id": secrets.token_hex(4), "wer": wer, "bis": round(bis, 2),
+                 "zeit": logik._jetzt().isoformat(timespec="seconds")}
+        lage = await self._lage()
+        n = sum(1 for b in lage["offen"] if konto.regel_passt(regel, b))
+        self.regeln.append(regel)
+        await self._speichern()
+        return {"ok": True, "text": f"Regel angelegt: Zahlungen an {self._regel_text(regel)} sind künftig kein "
+                                    f"Tankbeleg{f' – {n} offene damit erledigt' if n else ''}. Löschen kannst du "
+                                    f"sie unter „Verworfen“."}
+
     async def _zahlung(self, zid: str, aktion: str, werte: dict[str, Any], trotzdem: bool) -> dict[str, Any]:
+        if zid.startswith((REGEL_VORSCHLAG, REGEL_IST)):
+            return await self._regel(zid, aktion, werte)
         lage = await self._lage()
         b = next((x for x in (lage["buchungen"] or []) if str(x.get("id")) == zid), None)
         if aktion == "wiederherstellen":
@@ -320,10 +431,15 @@ class Entscheidungen:
             schluessel = konto.schluessel(b) if b is not None else None
             self.verworfen = [v for v in self.verworfen if v.get("id") != zid and (
                 schluessel is None or v.get("schluessel") != schluessel)]
-            if len(self.verworfen) == vorher:
+            per_regel = b is not None and str(b["id"]) in lage["per_regel"]
+            if per_regel and not konto.verworfen_finden(b, self.ausnahmen):
+                self.ausnahmen.append({"id": str(b["id"]), "schluessel": konto.schluessel(b),
+                                       "zeit": logik._jetzt().isoformat(timespec="seconds")})
+            if len(self.verworfen) == vorher and not per_regel:
                 return {"ok": False, "fehler": "Diese Zahlung war nicht verworfen."}
             await self._speichern()
-            return {"ok": True, "text": "Wiederhergestellt – die Zahlung steht wieder zum Entscheiden da."}
+            return {"ok": True, "text": "Wiederhergestellt – die Zahlung steht wieder zum Entscheiden da"
+                                        + (" (Ausnahme von der Regel)." if per_regel else ".")}
         if b is None:
             return {"ok": False, "fehler": f"Die Abbuchung steht nicht mehr in den letzten {KONTO_TAGE} Tagen von peBs "
                                           f"Kontoauszüge."}

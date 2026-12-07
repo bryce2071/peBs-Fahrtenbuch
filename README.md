@@ -41,8 +41,11 @@ invoices in Gmail. German user interface.*
   installiert, zeigt der Tab „Tanken“ die Tankzahlungen der letzten 60 Tage, zu denen keine Tankung passt (Betrag auf
   5 Cent, Datum ±3 Tage; jede Tankung deckt eine Zahlung) – antippen öffnet die Maske mit Datum, Betrag und
   Tankstelle, es fehlen nur Liter und km-Stand; ✕ heißt „kein Tankbeleg“ (z. B. Waschanlage, Shop, anderes Auto).
-  Passt eine Zahlung zu einem Tankbeleg ohne Tankung, gehört sie zu diesem Beleg. Gespeichert wird von den
-  Kontodaten nur, welche Zahlungen verworfen wurden (Kennung und Prüfsumme, `kontoabgleich.json`).
+  Passt eine Zahlung zu einem Tankbeleg ohne Tankung, gehört sie zu diesem Beleg. **Regeln** („Zahlungen an …
+  bis … € sind kein Tankbeleg“) verwerfen wiederkehrende kleine Zahlungen (Waschanlage, Shop) von selbst; bei
+  mehreren kleinen Zahlungen an denselben Empfänger schlägt das Fahrtenbuch eine vor (im peBs Assistent), einzelne
+  lassen sich als Ausnahme wiederherstellen. Gespeichert werden von den Kontodaten nur, welche Zahlungen verworfen
+  wurden (Kennung und Prüfsumme), dazu die Regeln (`kontoabgleich.json`).
 - **Mit [peBs Assistent](https://github.com/bryce2071/peBs-Assistent) (optional):** „+ Tanken“ und „Beleg hochladen“
   springen in den Upload des Assistenten (mit Link zurück); Paperless liest den Beleg, das Fahrtenbuch schlägt die
   Tankung vor. Neue Tankbelege und Tankzahlungen ohne Eintrag stehen im Tab „Tanken“ nur als Hinweis – antippen
@@ -120,7 +123,8 @@ Beschreibungen stehen unter **Entwicklerwerkzeuge → Aktionen**.
 `fahrtenbuch.assistent_offen` (Antwort) liefert die offenen Einträge in Gruppen – `tankbelege` (Belege ohne Tankung)
 und `tankzahlungen` (Abbuchungen ohne Eintrag) – je Eintrag mit `id`, `datum`, `titel`, `unter`, `betrag`,
 `hinweis`, `felder` (km, liter, betrag, datum, voll; Typ, Pflicht, Wert) und `aktionen` (eintragen, verwerfen,
-hochladen). `fahrtenbuch.assistent_entscheiden` mit `gruppe`, `id`, `aktion` (eintragen, verwerfen,
+hochladen). Vorschläge für Regeln stehen als Eintrag mit `art: "vorschlag"` oben in `tankzahlungen` (Aktionen regel
+mit `wer`/`bis`, regel_nein), angelegte Regeln mit `art: "regel"` unter `verworfen` (regel_loeschen). `fahrtenbuch.assistent_entscheiden` mit `gruppe`, `id`, `aktion` (eintragen, verwerfen,
 wiederherstellen), `werte` und `trotzdem` setzt die Entscheidung um; Rückfragen zum km-Stand kommen als
 `{"ok": false, "frage": true, "fehler": "…"}`. Der Assistent zeigt so jede peBs-Integration an, die diese beiden
 Dienste anbietet.

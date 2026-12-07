@@ -263,3 +263,96 @@ async def test_unleserlichen_beleg_erzwingen(hass: ha_attrappe.FakeHass) -> None
     erg = await dienst(hass, "tankbelege_suchen", paperless_id=701, erzwingen=True)
     assert erg["ok"] is False and "701" in erg["fehler"]
     assert BONS  # Beispiele aus test_tankbelege
+
+
+# ---------------------------------------------------------------- Regeln „kein Tankbeleg“
+
+
+def test_regel_passt_und_vorschlag() -> None:
+    regel = {"id": "r1", "wer": "Muster-Station", "bis": 15}
+    assert konto.regel_passt(regel, zahlung("a", "2026-11-20", 10.5, "MUSTERSTATION 1234 Musterstadt"))
+    assert not konto.regel_passt(regel, zahlung("b", "2026-11-20", 15.01, "Musterstation"))
+    assert not konto.regel_passt(regel, zahlung("c", "2026-11-20", 10.5, "Beispiel-Tank"))
+    assert not konto.regel_passt({"id": "x", "wer": "", "bis": 15}, zahlung("d", "2026-11-20", 10.5))
+    assert konto.regel_bis([10.5, 11.25]) == 15 and konto.regel_bis([15.0]) == 20 and konto.regel_bis([29.0]) == 30
+    offen = [zahlung("a", "2026-12-03", 10.5), zahlung("b", "2026-11-19", 11.25), zahlung("c", "2026-11-09", 64.23),
+             zahlung("d", "2026-10-22", 12.0, "Beispiel-Tank")]
+    (v,) = konto.regel_vorschlaege(offen, [], [])
+    assert v["name"] == "Musterstation" and v["anzahl"] == 2 and v["bis"] == 15 and v["datum"] == "2026-12-03"
+    assert konto.regel_vorschlaege(offen, [], ["musterstation"]) == []
+    assert konto.regel_vorschlaege(offen, [{"id": "r", "wer": "musterstation", "bis": 5}], []) == []
+
+
+def test_regel_beim_zuordnen() -> None:
+    regel = {"id": "r1", "wer": "Musterstation", "bis": 15}
+    buchungen = [zahlung("a", "2026-12-03", 10.5), zahlung("b", "2026-11-19", 11.25), zahlung("c", "2026-11-09", 64.23),
+                 zahlung("d", "2026-11-05", 10.5)]
+    z = konto.zuordnen(buchungen, [tankung("2026-11-05", 10.5)], [], [], [regel],
+                       [{"id": "b", "schluessel": "", "zeit": ""}])
+    # d hat eine Tankung (geht vor), b ist Ausnahme, a per Regel weg, c bleibt
+    assert [x["id"] for x in z["offen"]] == ["b", "c"] and [x["id"] for x in z["verworfen"]] == ["a"]
+    assert z["per_regel"]["a"]["id"] == "r1"
+
+
+KLEIN = [
+    zahlung("fg:11", "2026-12-03", 10.5), zahlung("fg:12", "2026-11-19", 11.25), zahlung("fg:13", "2026-10-23", 10.5),
+    zahlung("fg:14", "2026-10-16", 10.5), zahlung("fg:15", "2026-10-15", 10.5),
+    zahlung("fg:16", "2026-11-09", 64.23, "Beispiel-Tank"), zahlung("fg:17", "2026-10-22", 83.81, "Tankhof Muster"),
+]
+
+
+async def test_regel_vorschlagen_anlegen_ausnahme_loeschen(hass: ha_attrappe.FakeHass) -> None:
+    kern = await starten(hass)
+    konto_anbieten(hass, KLEIN)
+    erg = await dienst(hass, "assistent_offen", mit_verworfen=True)
+    (g,) = erg["gruppen"]
+    v = g["eintraege"][0]
+    assert v["art"] == "vorschlag" and v["id"] == "regel:musterstation" and v["betrag"] is None
+    assert v["titel"] == "Regel für „Musterstation“?" and "5 kleine Zahlungen (10,50 € bis 11,25 €)" in v["unter"]
+    felder = {f["key"]: f for f in v["felder"]}
+    assert felder["wer"]["wert"] == "Musterstation" and felder["bis"]["wert"] == 15
+    assert [a["key"] for a in v["aktionen"]] == ["regel", "regel_nein"]
+    assert erg["anzahl"]["tankzahlungen"] == 7  # der Vorschlag ist keine Zahlung
+    # Pflichtangaben und Obergrenze
+    r = await dienst(hass, "assistent_entscheiden", gruppe="tankzahlungen", id=v["id"], aktion="regel",
+                     werte={"wer": "M", "bis": 15})
+    assert r["ok"] is False and "Empfänger" in r["fehler"]
+    r = await dienst(hass, "assistent_entscheiden", gruppe="tankzahlungen", id=v["id"], aktion="regel",
+                     werte={"wer": "Musterstation", "bis": 150})
+    assert r["ok"] is False and "echte Tankungen" in r["fehler"]
+    r = await dienst(hass, "assistent_entscheiden", gruppe="tankzahlungen", id=v["id"], aktion="regel",
+                     werte={"wer": "Musterstation", "bis": 15})
+    assert r["ok"] is True and "5 offene damit erledigt" in r["text"], r
+    erg = await dienst(hass, "assistent_offen", mit_verworfen=True)
+    (g,) = erg["gruppen"]
+    assert [e["id"] for e in g["eintraege"]] == ["fg:16", "fg:17"] and erg["anzahl"]["tankzahlungen"] == 2
+    regel, *weg = g["verworfen"]
+    assert regel["art"] == "regel" and regel["titel"] == "Regel: „Musterstation“ bis 15,00 € ist kein Tankbeleg"
+    assert regel["unter"].startswith("5 Zahlungen") and regel["aktionen"][0]["frage"]
+    assert len(weg) == 5 and all("per Regel" in e["unter"] for e in weg)
+    gespeichert = datei_lesen(hass, "kontoabgleich.json")
+    assert gespeichert["regeln"][0]["wer"] == "Musterstation" and gespeichert["regeln"][0]["bis"] == 15
+    # eine davon war doch eine Tankung: wiederherstellen → Ausnahme
+    r = await dienst(hass, "assistent_entscheiden", gruppe="tankzahlungen", id="fg:12", aktion="wiederherstellen")
+    assert r["ok"] is True and "Ausnahme" in r["text"]
+    assert [e["id"] for e in (await dienst(hass, "assistent_offen"))["gruppen"][0]["eintraege"]] == [
+        "fg:12", "fg:16", "fg:17"]
+    # bleibt nach dem Neuladen
+    kern.entscheidungen.regeln, kern.entscheidungen.ausnahmen = [], []
+    await kern.entscheidungen.async_start()
+    assert (await dienst(hass, "assistent_offen", nur_anzahl=True))["anzahl"]["tankzahlungen"] == 3
+    # Regel löschen → alles wieder offen (die Ausnahme schadet nicht)
+    r = await dienst(hass, "assistent_entscheiden", gruppe="tankzahlungen", id=regel["id"], aktion="regel_loeschen")
+    assert r["ok"] is True
+    erg = await dienst(hass, "assistent_offen")
+    assert erg["anzahl"]["tankzahlungen"] == 7 and erg["gruppen"][0]["eintraege"][0]["id"] == "regel:musterstation"
+    # Nein danke → kein Vorschlag mehr
+    r = await dienst(hass, "assistent_entscheiden", gruppe="tankzahlungen", id="regel:musterstation",
+                     aktion="regel_nein")
+    assert r["ok"] is True
+    erg = await dienst(hass, "assistent_offen")
+    assert not any(e.get("art") == "vorschlag" for e in erg["gruppen"][0]["eintraege"])
+    r = await dienst(hass, "assistent_entscheiden", gruppe="tankzahlungen", id="regel-ist:gibtsnicht",
+                     aktion="regel_loeschen")
+    assert r["ok"] is False
+

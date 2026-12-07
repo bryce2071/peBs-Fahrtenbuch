@@ -27,7 +27,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.7.0";
+const FBK_VERSION = "1.8.0";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WT_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
@@ -439,6 +439,7 @@ export function hilfeTabHtml(m) {
     `„Tanken“ öffnet den Upload im peBs Assistent: Foto oder PDF vom Beleg. Paperless liest ihn, das Fahrtenbuch macht daraus eine Tankung für den ${v} – eingetragen wird im Assistenten, meist fehlt nur der km-Stand. Ab der zweiten Volltankung steht hier der Verbrauch.`,
     `Ohne Beleg: „ohne Beleg“ öffnet die Maske mit Datum, km-Stand, Litern und Preis.`,
     `Neue Tankbelege (auch E-Belege der Tankstellen-App, alle 20 Minuten aus Paperless) und Tankzahlungen laut peBs Kontoauszüge ohne passende Tankung stehen hier nur als Hinweis. Antippen springt in den peBs Assistent: Dort trägst du sie ein oder verwirfst sie („Kein Tankbeleg“, z. B. Waschanlage oder anderes Auto) – oben im Assistenten geht es wieder hierher zurück.`,
+    `Mehrere kleine Zahlungen an dieselbe Stelle (Waschanlage, Shop)? Dann schlägt das Fahrtenbuch im Assistenten eine Regel vor: Zahlungen an diesen Empfänger bis zu einem Betrag gelten künftig von selbst als „Kein Tankbeleg“. Regeln stehen dort unter „Verworfen“ zum Löschen.`,
     `Eine Tankung antippen öffnet die Maske zum Ändern. Einen Beleg dazu lädst du dort über den Assistenten hoch – passen Liter und Tag, hängt das Fahrtenbuch ihn selbst an. Gespeicherte Tankungen ändert das Fahrtenbuch nie selbst.`,
   ]);
   if (m.tab === "tanken") return hilfeHtml(m, "tanken", titel, [
@@ -1755,7 +1756,9 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       const o = this._offenDaten;
       if (!o || !o.konto) return null;
       const gruppe = (o.gruppen || []).find((g) => g.key === "tankzahlungen");
-      return { anzahl: (o.anzahl && o.anzahl.tankzahlungen) || 0, eintraege: gruppe ? gruppe.eintraege || [] : null };
+      // nur Zahlungen – Vorschläge für Regeln gibt es im peBs Assistent
+      const eintraege = gruppe ? (gruppe.eintraege || []).filter((e) => !e.art) : null;
+      return { anzahl: (o.anzahl && o.anzahl.tankzahlungen) || 0, eintraege };
     }
 
     // Offene Tankbelege und Tankzahlungen (fahrtenbuch.assistent_offen) – mit Assistent nur die Zahlen, ohne ihn die

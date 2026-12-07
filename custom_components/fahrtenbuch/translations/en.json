@@ -477,7 +477,7 @@
     },
     "assistent_entscheiden": {
       "name": "Decide",
-      "description": "Enter a fuel receipt or fuel payment as a refueling, dismiss it or restore it.",
+      "description": "Enter a fuel receipt or fuel payment as a refueling, dismiss it or restore it; create or delete “not a fuel receipt” rules.",
       "fields": {
         "gruppe": {
           "name": "Group",
@@ -489,11 +489,11 @@
         },
         "aktion": {
           "name": "Action",
-          "description": "eintragen (enter), verwerfen (dismiss) or wiederherstellen (restore)."
+          "description": "eintragen (enter), verwerfen (dismiss), wiederherstellen (restore); for fuel payments also regel (create a rule from a suggestion), regel_nein (decline the suggestion), regel_loeschen (delete a rule)."
         },
         "werte": {
           "name": "Values",
-          "description": "When entering: km, liter, betrag, datum (YYYY-MM-DD), voll."
+          "description": "When entering: km, liter, betrag, datum (YYYY-MM-DD), voll. For regel: wer (recipient contains), bis (maximum amount in €)."
         },
         "trotzdem": {
           "name": "Anyway",

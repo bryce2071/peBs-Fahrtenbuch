@@ -282,6 +282,9 @@ assistent_entscheiden:
             - "eintragen"
             - "verwerfen"
             - "wiederherstellen"
+            - "regel"
+            - "regel_nein"
+            - "regel_loeschen"
     werte:
       example: '{"km": 97300, "liter": 42.5, "voll": true}'
       selector:

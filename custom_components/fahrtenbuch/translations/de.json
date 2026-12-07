@@ -477,7 +477,7 @@
     },
     "assistent_entscheiden": {
       "name": "Entscheiden",
-      "description": "Tankbeleg oder Tankzahlung als Tankung eintragen, verwerfen oder wiederherstellen.",
+      "description": "Tankbeleg oder Tankzahlung als Tankung eintragen, verwerfen oder wiederherstellen; Regeln „kein Tankbeleg“ anlegen oder löschen.",
       "fields": {
         "gruppe": {
           "name": "Gruppe",
@@ -489,11 +489,11 @@
         },
         "aktion": {
           "name": "Aktion",
-          "description": "eintragen, verwerfen oder wiederherstellen."
+          "description": "eintragen, verwerfen, wiederherstellen; bei Tankzahlungen auch regel (Regel aus einem Vorschlag anlegen), regel_nein (Vorschlag ablehnen), regel_loeschen."
         },
         "werte": {
           "name": "Werte",
-          "description": "Beim Eintragen: km, liter, betrag, datum (JJJJ-MM-TT), voll."
+          "description": "Beim Eintragen: km, liter, betrag, datum (JJJJ-MM-TT), voll. Bei regel: wer (Empfänger enthält), bis (Höchstbetrag in €)."
         },
         "trotzdem": {
           "name": "Trotzdem",
