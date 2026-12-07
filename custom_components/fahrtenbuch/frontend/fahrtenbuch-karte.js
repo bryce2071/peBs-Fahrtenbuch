@@ -24,7 +24,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.5.0";
+const FBK_VERSION = "1.6.0";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WT_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
@@ -392,6 +392,60 @@ export function tankHinweis(f) {
 
 function icon(name, cls) {
   return `<ha-icon icon="${name}"${cls ? ` class="${cls}"` : ""}></ha-icon>`;
+}
+
+// Zugeklappte Erklärung; ob offen oder zu, merkt sich die Karte in m.hilfeOffen. Leere Punkte (false, "") fallen weg.
+export function hilfeHtml(m, key, titel, punkte, nachsatz = "") {
+  const offen = m.hilfeOffen && m.hilfeOffen.has(key);
+  return `<details class="pebs-hilfe" data-hilfe="${key}"${offen ? " open" : ""}><summary>${icon("mdi:help-circle-outline")}<span>${titel}</span>${icon("mdi:chevron-down", "pebs-hilfe-pfeil")}</summary><div class="pebs-hilfe-text"><ul>${punkte.filter(Boolean).map((p) => `<li>${p}</li>`).join("")}</ul>${nachsatz ? `<p>${nachsatz}</p>` : ""}</div></details>`;
+}
+
+export function hilfeAllgemeinHtml(m) {
+  const e = esc(NAMEN.e);
+  const v = esc(NAMEN.v);
+  const firma = NAMEN.firma ? esc(NAMEN.firma) : "";
+  return hilfeHtml(m, "allgemein", "Wichtig zu wissen", [
+    `Fahrten und Ladungen beim ${e} erkennt Home Assistant selbst – aus der Fahrzeug-Integration, der Wallbox und evcc. Eine Fahrt ist alles zwischen zwei Mal „geparkt“, bei dem der km-Stand gestiegen ist. Tankungen beim ${v} trägst du selbst ein.`,
+    `Die Kacheln oben vergleichen beide Autos je 100 km im gewählten Monat (mit ‹ › wechseln); antippen springt in den passenden Tab. „≈“ heißt geschätzt bzw. angenommen.`,
+    `Strom kostet zuhause deinen Strompreis, Sonnenstrom den eigenen Wert aus den Einstellungen (Standard 8 ct, die entgangene Einspeisevergütung)${firma ? `, bei „${firma}“ nichts` : ""}; unterwegs zählt der gemerkte oder eingetragene Preis. Eine Fahrt kostet so viel, wie der Strom im Akku im Schnitt gekostet hat.`,
+    `Beim ${v} rechnet das Fahrtenbuch nach der Volltank-Methode. Bis zwei Volltankungen da sind, nimmt der Vergleich einen angenommenen Verbrauch.`,
+    `Fehlt etwas, etwa nach einem Ausfall: Einstellungen → „Aus dem Verlauf nachtragen“ sucht in den letzten 10 Tagen nach fehlenden Fahrten und Ladungen.`,
+    `Alles liegt nur in deinem Home Assistant (mit täglicher Sicherung für 14 Tage). Adressen über OpenStreetMap gibt es nur, wenn du sie in den Einstellungen einschaltest.`,
+  ]);
+}
+
+export function hilfeTabHtml(m) {
+  const e = esc(NAMEN.e);
+  const v = esc(NAMEN.v);
+  const titel = "So funktioniert's";
+  if (m.tab === "laden") return hilfeHtml(m, "laden", titel, [
+    `Zuhause zählt eine Ladung vom Anstecken bis zum Abstecken an der Wallbox, mit den kWh vom Zähler der Wallbox und dem Sonnenanteil von evcc. Unterwegs erkennt das Fahrtenbuch Ladungen am Ladestecker des Autos und schätzt die kWh.`,
+    `Fehlt der Preis einer Ladung unterwegs: antippen, kWh und Preis eintragen und auf Wunsch „Preis für diesen Ort merken“.`,
+    `Sind Laderechnungen eingeschaltet, sucht das Fahrtenbuch in Gmail (z. B. EnBW mobility+, Chargemap) und trägt eindeutige Beträge selbst ein; unsichere Treffer kommen als Vorschlag.`,
+    `Je Ladung steht auch der Verbrauch seit der letzten Ladung – ab Steckdose, also mit Ladeverlusten.`,
+    `Der Balken zeigt, woher der Strom im Monat kam: Sonne, Netz zuhause, kostenlos oder unterwegs.`,
+  ]);
+  if (m.tab === "tanken") return hilfeHtml(m, "tanken", titel, [
+    `„Tanken“ öffnet die Maske für den ${v}: Datum, km-Stand, Liter und Preis. Ab der zweiten Volltankung steht hier der Verbrauch.`,
+    `Beleg: „Foto vom Beleg“ oder „Bild oder PDF“. Mit Paperless-ngx wird er dort abgelegt, Liter, €/l und Betrag werden gelesen und eingetragen. Gespeicherte Tankungen ändert das Fahrtenbuch nie selbst – beim Bearbeiten gibt es dafür „Werte übernehmen“.`,
+    `Neue Tankbelege in Paperless (z. B. E-Belege der Tankstellen-App) prüft es alle 20 Minuten: Passt einer zu einer Tankung ohne Beleg, hängt er dort; sonst steht er hier als Vorschlag – antippen, km-Stand eintragen, speichern. Verwerfen lässt er sich auch (in Paperless bleibt er).`,
+    m.konto ? `Tankzahlungen laut peBs Kontoauszüge aus den letzten 60 Tagen ohne passende Tankung stehen oben zum Eintragen; gespeichert wird von den Kontodaten nichts.` : "",
+  ]);
+  if (m.tab === "uebersicht") return hilfeHtml(m, "uebersicht", titel, [
+    `Für den gewählten Monat und insgesamt: Kilometer, Verbrauch und Kosten je 100 km und der Vergleich ${e} ↔ ${v} – was hätten dieselben Kilometer mit dem anderen Auto gekostet?`,
+    `„Woher kam der Strom?“ teilt die geladene Energie nach Sonne, Netz zuhause, kostenlos und unterwegs auf.`,
+    `„Nach Monaten“ stellt beide Autos Monat für Monat nebeneinander.`,
+  ]);
+  if (m.tab === "summen") return hilfeHtml(m, "summen", titel, [
+    `Geladene kWh oder bezahlte Euro je Tag (im Monat oben), je Monat oder je Jahr – als Diagramm und Tabelle.`,
+    `„Nach Ort“ teilt in kostenlos, Zuhause und Auswärts, „Nach Kosten“ in kostenlos (Sonne zuhause), kostengünstig (Netz zuhause) und teuer (auswärts bezahlt).`,
+    `Sonnenstrom zählt hier als kostenlos, im Tab „Laden“ mit dem Wert aus den Einstellungen. Ladungen ohne Preis zählen bei den kWh mit, bei den Euro noch nicht.`,
+  ]);
+  return hilfeHtml(m, "fahrten", titel, [
+    `Fahrten mit dem ${e} nach Tagen: Start → Ziel, Kilometer, Akku vorher → nachher, Verbrauch und Kosten. Start und Ziel heißen wie die Zone, wie ein selbst benannter Ort oder „unterwegs, X km von zuhause“.`,
+    `Der Verbrauch kommt aus dem Verbrauchszähler des Autos; mit „≈“ ist er aus den Akku-Prozenten geschätzt. „~“ vor der Uhrzeit heißt, Beginn oder Ende sind nicht genau bekannt.`,
+    `Antippen: Start und Ziel benennen (auf Wunsch für alle Fahrten an diesem Ort), Fahrer und Notiz eintragen oder die Fahrt löschen.`,
+  ]);
 }
 
 function offenIcon(t) {
@@ -973,8 +1027,9 @@ export function karteHtml(m) {
 </div>
 ${offen}${status}
 ${d ? kachelnHtml(m) : ""}
+${d ? hilfeAllgemeinHtml(m) : ""}
 <div class="tabs" role="tablist">${TABS.map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" class="${m.tab === k ? "an" : ""}" aria-selected="${m.tab === k}">${n}${k === "tanken" && vorschlaegeVon(d).length ? `<span class="tab-zahl">${vorschlaegeVon(d).length}</span>` : ""}</button>`).join("")}</div>
-<div class="inhalt${m.laedt && d && d.monat !== m.monat ? " alt" : ""}">${inhalt}</div>
+<div class="inhalt${m.laedt && d && d.monat !== m.monat ? " alt" : ""}">${d ? hilfeTabHtml(m) : ""}${inhalt}</div>
 </ha-card>`;
 }
 
@@ -1339,6 +1394,16 @@ table.sum td small { display: block; color: var(--secondary-text-color); font-si
 table.sum tr.ges td { font-weight: 600; }
 table.sum td.nix { color: var(--secondary-text-color); }
 ha-icon { --mdc-icon-size: 20px; }
+details.pebs-hilfe { border: 1px dashed var(--divider-color); border-radius: 10px; padding: 6px 10px; margin: 8px 0; }
+details.pebs-hilfe > summary { cursor: pointer; list-style: none; display: flex; gap: 6px; align-items: center; color: var(--primary-color); font-size: .9em; font-weight: 500; }
+details.pebs-hilfe > summary::-webkit-details-marker { display: none; }
+details.pebs-hilfe > summary ha-icon { --mdc-icon-size: 18px; flex: none; }
+details.pebs-hilfe .pebs-hilfe-pfeil { margin-left: auto; transition: transform .2s; }
+details.pebs-hilfe[open] .pebs-hilfe-pfeil { transform: rotate(180deg); }
+.pebs-hilfe-text { font-size: .88em; line-height: 1.45; padding-top: 6px; color: var(--primary-text-color); }
+.pebs-hilfe-text ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; }
+.pebs-hilfe-text p { margin: 6px 0 0; }
+.pebs-hilfe-text b { font-weight: 500; }
 `;
 
 const DIALOG_CSS = `
@@ -1461,6 +1526,16 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       this._meldung = "";
       this._dlg = null;
       this._dlgHost = null;
+      this._hilfeOffen = new Set(); // offene Erklärungen (data-hilfe)
+      // Der Klick merkt den neuen Zustand sofort (falls gleich neu gezeichnet wird), „toggle“ gleicht danach ab.
+      this.shadowRoot.addEventListener("click", (e) => {
+        const d = e.target && e.target.closest ? e.target.closest("summary")?.parentElement : null;
+        if (d && d.dataset && d.dataset.hilfe) { if (d.open) this._hilfeOffen.delete(d.dataset.hilfe); else this._hilfeOffen.add(d.dataset.hilfe); }
+      }, true);
+      this.shadowRoot.addEventListener("toggle", (e) => {
+        const d = e.target;
+        if (d && d.dataset && d.dataset.hilfe) { if (d.open) this._hilfeOffen.add(d.dataset.hilfe); else this._hilfeOffen.delete(d.dataset.hilfe); }
+      }, true);
       this.shadowRoot.addEventListener("click", (e) => this._klick(e));
       this.shadowRoot.addEventListener("keydown", (e) => {
         const t = e.target;
@@ -1629,6 +1704,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         offen: this._offen || (st ? "" : (this._daten && this._daten.offen) || ""),
         annahme: Number.isFinite(this._annahme) ? this._annahme : null,
         konto: this._konto ? kontoTankenOffen(this._daten && this._daten.tankungen, this._konto.buchungen) : null,
+        hilfeOffen: this._hilfeOffen,
       };
     }
 
