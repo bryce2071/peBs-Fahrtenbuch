@@ -24,7 +24,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.4.2";
+const FBK_VERSION = "1.5.0";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WT_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
@@ -537,6 +537,26 @@ export function vorschlaegeVon(daten) {
   return Array.isArray(v) ? v : [];
 }
 
+// Tankzahlungen laut Konto (peBs Kontoauszüge), zu denen keine Tankung passt (Betrag ±5 ct, Datum ±3 Tage)
+export function kontoTankenOffen(tankungen, buchungen) {
+  const liste = (tankungen || []).map((t) => ({ tag: dParse(String(t.datum || "").slice(0, 10)), eur: Number(t.eur) }));
+  return (buchungen || [])
+    .filter((b) => b && b.betrag <= -10 && /^\d{4}-\d{2}-\d{2}/.test(String(b.datum || "")))
+    .filter((b) => !liste.some((t) => Math.abs(t.eur + b.betrag) <= 0.05 && Math.abs(t.tag - dParse(b.datum.slice(0, 10))) <= 3 * 86400000))
+    .sort((a, b) => (a.datum < b.datum ? 1 : -1));
+}
+
+export function kontoZeileHtml(b) {
+  return `<div class="z vz" data-a="konto-tanken" data-id="${esc(b.id)}" role="button" tabindex="0">
+  <div class="zt"><b>${esc(b.datum.slice(8, 10))}.${esc(b.datum.slice(5, 7))}.</b><span>${esc(b.datum.slice(0, 4))}</span></div>
+  <div class="zm">
+    <div class="z1"><span class="weg">${esc(b.gegenpartei || "Tankstelle")}</span></div>
+    <div class="z3">${esc(b.konto || "")}</div>
+  </div>
+  <div class="zr">${esc(eur(-b.betrag))}</div>
+</div>`;
+}
+
 // Vorschlag: Beleg ohne Tankung (aus Paperless oder hochgeladen, aber nicht gespeichert)
 export function vorschlagZeileHtml(v) {
   const w = v.werte || {};
@@ -565,6 +585,10 @@ export function tankenHtml(m) {
   if (vorschlaege.length) {
     const titel = vorschlaege.length === 1 ? "Neuer Tankbeleg" : `${vorschlaege.length} neue Tankbelege`;
     html += `<div class="vorschlaege"><div class="v-kopf">${icon("mdi:receipt-text-plus-outline")}<span>${esc(titel)} – antippen, km-Stand eintragen, speichern</span></div>${vorschlaege.map(vorschlagZeileHtml).join("")}</div>`;
+  }
+  if (m.konto && m.konto.length) {
+    const titel = m.konto.length === 1 ? "Eine Tankzahlung" : `${m.konto.length} Tankzahlungen`;
+    html += `<details class="vorschlaege konto"><summary class="v-kopf">${icon("mdi:bank-outline")}<span>${esc(titel)} laut Konto ohne Eintrag (letzte 60 Tage) – antippen zum Eintragen</span></summary>${m.konto.map(kontoZeileHtml).join("")}<div class="klein">Aus „peBs Kontoauszüge“. Getankt für ein anderes Auto? Dann einfach nicht eintragen – nach 60 Tagen verschwindet die Zahlung von hier.</div></details>`;
   }
   if (!liste.length) {
     return `${html}<div class="leer">Noch keine Tankung eingetragen.<br>Beim Tanken Liter, km-Stand und Preis eintragen – ab der zweiten Volltankung steht hier der Verbrauch.</div>`;
@@ -1237,6 +1261,10 @@ ha-card { padding: 10px 12px 10px; }
 .tab-zahl { display: inline-block; min-width: 1.3em; margin-left: 4px; padding: 0 5px; border-radius: 9px; font-size: .78em; line-height: 1.45; font-weight: 600; background: var(--accent-color, #ff9800); color: #fff; box-sizing: border-box; }
 .vorschlaege { margin: 10px 0 6px; padding: 8px 8px 4px; border-radius: 12px; background: rgba(255,152,0,.10); border: 1px solid rgba(255,152,0,.35); }
 .v-kopf { display: flex; align-items: center; gap: 8px; font-size: .85em; padding: 0 2px 4px; }
+.vorschlaege.konto { background: rgba(3,169,244,.08); border-color: rgba(3,169,244,.35); }
+.vorschlaege.konto summary { cursor: pointer; list-style: none; }
+.vorschlaege.konto summary::-webkit-details-marker { display: none; }
+.vorschlaege.konto .v-kopf ha-icon { color: var(--info-color, #039be5); }
 .v-kopf ha-icon { --mdc-icon-size: 18px; color: var(--accent-color, #ff9800); flex: none; }
 .vz { align-items: center; background: var(--card-background-color, var(--ha-card-background, #fff)); }
 .vz .icon { flex: none; }
@@ -1576,6 +1604,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         this._daten = antwort;
         this._monat = antwort.monat;
         this._fehler = "";
+        this._kontoLaden();
       } catch (err) {
         if (nr !== this._ladeNr) return;
         this._fehler = "Fahrtenbuch nicht erreichbar: " + fehlerText(err);
@@ -1599,7 +1628,42 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         meldung: this._meldung,
         offen: this._offen || (st ? "" : (this._daten && this._daten.offen) || ""),
         annahme: Number.isFinite(this._annahme) ? this._annahme : null,
+        konto: this._konto ? kontoTankenOffen(this._daten && this._daten.tankungen, this._konto.buchungen) : null,
       };
+    }
+
+    // Tankzahlungen der letzten 60 Tage aus „peBs Kontoauszüge“ (falls installiert), höchstens alle 15 Minuten
+    async _kontoLaden() {
+      const h = this._hass;
+      if (!h || !h.services || !h.services.pebs_kontoauszuege || !h.services.pebs_kontoauszuege.buchungen) return;
+      if (this._kontoLaeuft || (this._konto && Date.now() - this._konto.zeit < 15 * 60000)) return;
+      this._kontoLaeuft = true;
+      const von = new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10);
+      const gesehen = new Map();
+      try {
+        for (const kategorie of ["Mobilitaet/Tanken", "Mobilität/Tanken"]) {
+          const res = await h.callWS({ type: "call_service", domain: "pebs_kontoauszuege", service: "buchungen", service_data: { kategorie, von, richtung: "aus", pro_seite: 300, umbuchungen: false }, return_response: true });
+          for (const b of (res && res.response && res.response.buchungen) || []) gesehen.set(b.id, b);
+        }
+        this._konto = { buchungen: [...gesehen.values()], zeit: Date.now() };
+      } catch (err) {
+        this._konto = null;
+      } finally {
+        this._kontoLaeuft = false;
+      }
+      this._render();
+    }
+
+    // Tankzahlung laut Konto eintragen: Datum, Betrag und Tankstelle vorbelegt, Liter und km-Stand fehlen noch
+    _dialogKonto(b) {
+      this._dialogTanken(null);
+      const f = this._dlg.f;
+      f.datum = b.datum.slice(0, 10);
+      f.datumGetippt = true;
+      f.betrag = feldWert(-b.betrag);
+      f.betragGetippt = true;
+      if (b.gegenpartei) f.notiz = b.gegenpartei;
+      this._dialogRender(true);
     }
 
     _tz() {
@@ -1671,6 +1735,9 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         if (v) this._dialogVorschlag(v);
       } else if (a === "vorschlag-weg") {
         this._vorschlagVerwerfen(id);
+      } else if (a === "konto-tanken") {
+        const b = ((this._konto && this._konto.buchungen) || []).find((x) => x.id === id);
+        if (b) this._dialogKonto(b);
       }
     }
 

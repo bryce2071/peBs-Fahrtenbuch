@@ -37,6 +37,10 @@ invoices in Gmail. German user interface.*
   Liter), wird er dort angehängt; sonst steht er im Tab „Tanken“ als **Vorschlag** – antippen, km-Stand eintragen,
   speichern. Auch ein hochgeladener Beleg, dessen Tankung nicht gespeichert wurde, erscheint dort. Vorschläge lassen
   sich verwerfen (in Paperless bleiben sie).
+- **Abgleich mit dem Konto (optional):** Ist die Integration [peBs Kontoauszüge](https://github.com/bryce2071/peBs-kontoauszuege)
+  installiert, zeigt der Tab „Tanken“ die Tankzahlungen der letzten 60 Tage, zu denen keine Tankung passt (Betrag auf
+  5 Cent, Datum ±3 Tage) – antippen öffnet die Maske mit Datum, Betrag und Tankstelle, es fehlen nur Liter und
+  km-Stand. Gespeichert wird von den Kontodaten nichts.
 - **Laderechnungen (optional):** Für Ladungen unterwegs ohne Preis sucht das Fahrtenbuch in Gmail nach
   Laderechnungen (EnBW mobility+, Chargemap, Einzelbelege z. B. von Ladecloud) und trägt eindeutige Beträge selbst
   ein; unsichere Treffer erscheinen als Vorschlag.
