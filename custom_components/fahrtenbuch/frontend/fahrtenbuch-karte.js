@@ -27,7 +27,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.9.0";
+const FBK_VERSION = "1.10.0";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WT_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
@@ -422,6 +422,7 @@ export function hilfeAllgemeinHtml(m) {
     `Fehlt etwas, etwa nach einem Ausfall: Einstellungen → „Aus dem Verlauf nachtragen“ sucht in den letzten 10 Tagen nach fehlenden Fahrten und Ladungen.`,
     `Alles liegt nur in deinem Home Assistant (mit täglicher Sicherung für 14 Tage). Adressen über OpenStreetMap gibt es nur, wenn du sie in den Einstellungen einschaltest.`,
     `<b>Speichern:</b> Der Knopf in der Maske blinkt „Wird gespeichert …“. Danach schließt sich die Maske und die Karte meldet, was gespeichert ist – klappt es nicht, bleibt sie offen, der Knopf zeigt rot „✗ Nicht gespeichert“ und der Grund steht in der Maske.`,
+    `<b>Markieren und kopieren:</b> Texte und Zahlen lange antippen (Handy, Tablet) oder mit der Maus ziehen bzw. doppelt klicken – dann wie gewohnt kopieren. Solange etwas markiert ist, aktualisiert sich die Karte nicht, damit die Markierung bleibt; danach holt sie es nach. In Diagrammen zeigt ein Tipp auf einen Balken, Punkt oder ein Stück die Werte in einem Zettel: Er bleibt stehen, bis du daneben tippst, lässt sich markieren und hat „Kopieren“ für alles.`,
   ]);
 }
 
@@ -1411,12 +1412,12 @@ table.vgl td:first-child { text-align: left; color: var(--secondary-text-color);
 .sc-x span { flex: 1 1 0; min-width: 0; text-align: center; white-space: nowrap; overflow: visible; }
 .sc-tip { position: absolute; z-index: 3; pointer-events: none; background: var(--card-background-color, var(--ha-card-background, #fff)); color: var(--primary-text-color); border: 1px solid var(--divider-color); border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.2); padding: 6px 9px; font-size: .8em; white-space: nowrap; }
 .sc-tip[hidden] { display: none; }
-.sc-tip .tk { color: var(--secondary-text-color); margin-bottom: 3px; }
-.sc-tip .tz { display: flex; align-items: center; gap: 6px; line-height: 1.55; }
-.sc-tip .tz i { width: 12px; height: 3px; border-radius: 2px; flex: none; }
-.sc-tip .tz b { font-weight: 600; min-width: 4.8em; text-align: right; font-variant-numeric: tabular-nums; }
-.sc-tip .tz span { color: var(--secondary-text-color); }
-.sc-tip .ts { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--divider-color); color: var(--secondary-text-color); }
+:is(.sc-tip, .pebs-mk-inhalt) .tk { color: var(--secondary-text-color); margin-bottom: 3px; }
+:is(.sc-tip, .pebs-mk-inhalt) .tz { display: flex; align-items: center; gap: 6px; line-height: 1.55; }
+:is(.sc-tip, .pebs-mk-inhalt) .tz i { width: 12px; height: 3px; border-radius: 2px; flex: none; }
+:is(.sc-tip, .pebs-mk-inhalt) .tz b { font-weight: 600; min-width: 4.8em; text-align: right; font-variant-numeric: tabular-nums; }
+:is(.sc-tip, .pebs-mk-inhalt) .tz span { color: var(--secondary-text-color); }
+:is(.sc-tip, .pebs-mk-inhalt) .ts { margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--divider-color); color: var(--secondary-text-color); }
 table.sum { width: 100%; border-collapse: collapse; font-size: .84em; margin: 12px 0 4px; }
 table.sum caption { caption-side: top; text-align: left; color: var(--secondary-text-color); font-size: .9em; padding: 0 2px 4px; }
 table.sum th { font-weight: 500; color: var(--secondary-text-color); font-size: .9em; text-align: right; padding: 2px 3px 4px; vertical-align: bottom; }
@@ -1712,6 +1713,348 @@ PebsSpeichern.STIL = `
 `;
 
 if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" && !customElements.get("fahrtenbuch-karte")) {
+  // ------------------------------------------------------------------ Markieren und kopieren (gleich in allen peBs-Karten)
+  // Home Assistant sperrt im Dashboard das Markieren (hui-root: user-select:none). Der Baustein macht Texte und Zahlen der
+  // Karte wieder markierbar (am Handy lange drücken, am Rechner ziehen oder doppelklicken); Knöpfe, Reiter und Schalter
+  // bleiben ausgenommen. Solange etwas markiert oder ein Zettel offen ist, hält halten() das Neuzeichnen an und holt es
+  // danach nach. Der Klick am Ende einer Markierung löst nichts aus. In Diagrammen öffnet ein Tipp auf einen Teil mit
+  // data-tip (HTML) oder SVG-<title> einen Zettel mit den Werten: Er bleibt stehen, bis woanders getippt wird, lässt sich
+  // markieren und kopiert mit „Kopieren“ alles. zeigen(html|{text}, ereignis, element[, behaelter]) öffnet ihn auch für eigene Tooltips.
+  // Optionen: nurIn = nur diese Teile markierbar, tips = eigene Tooltips der Karte (bei offenem Zettel ausgeblendet),
+  // aktionen = weitere Teile, die selbst etwas tun (dort kein Zettel), titel = auch der Hinweistext (title) von HTML-Teilen.
+  class PebsMarkieren {
+    constructor(wurzel, optionen = {}) {
+      this.wurzel = wurzel;
+      this.opt = optionen;
+      this.wartet = new Map(); // aufgeschobenes Neuzeichnen, je Aufruf nur das letzte
+      this.zettelEl = null;
+      this.tippsBlatt = null;
+      try {
+        const blatt = new CSSStyleSheet();
+        blatt.replaceSync(PebsMarkieren.stil(optionen));
+        const neu = [blatt];
+        if (optionen.tips) {
+          this.tippsBlatt = new CSSStyleSheet();
+          this.tippsBlatt.replaceSync(`${optionen.tips} { visibility:hidden !important; }`);
+          this.tippsBlatt.disabled = true;
+          neu.push(this.tippsBlatt);
+        }
+        wurzel.adoptedStyleSheets = [...(wurzel.adoptedStyleSheets || []), ...neu];
+      } catch (e) {
+        /* ältere Browser: ohne eigenen Stil */
+      }
+      if (!wurzel || typeof wurzel.addEventListener !== "function") return; // ohne echtes DOM (Tests)
+      wurzel.addEventListener("pointerdown", (e) => this._runter(e), true);
+      wurzel.addEventListener("click", (e) => this._klickVorher(e), true);
+      wurzel.addEventListener("click", (e) => this._klickNachher(e));
+      PebsMarkieren.global();
+    }
+
+    static stil(o) {
+      return `${o.nurIn || ":host"} { -webkit-user-select:text; user-select:text; -webkit-touch-callout:default; }
+      ${PebsMarkieren.NICHT_MARKIERBAR} { -webkit-user-select:none; user-select:none; }
+      input, textarea, [contenteditable]:not([contenteditable="false"]) { -webkit-user-select:text; user-select:text; }
+      .pebs-mk-zettel { position:absolute; z-index:30; box-sizing:border-box; min-width:130px; max-width:min(300px, calc(100% - 8px));
+        padding:8px 10px 6px; border-radius:10px; border:1px solid var(--divider-color, #ddd); text-align:left; white-space:normal;
+        background:var(--card-background-color, var(--ha-card-background, #fff)); color:var(--primary-text-color, #212121);
+        box-shadow:0 4px 14px rgba(0,0,0,.22); font-size:.82rem; line-height:1.4; font-weight:normal; letter-spacing:normal;
+        -webkit-user-select:text; user-select:text; pointer-events:auto; cursor:auto; }
+      .pebs-mk-inhalt { overflow-wrap:anywhere; }
+      .pebs-mk-inhalt.pebs-mk-text { white-space:pre-line; }
+      .pebs-mk-leiste { display:flex; justify-content:flex-end; gap:6px; margin-top:6px; }
+      .pebs-mk-zettel button { all:unset; display:inline-flex; align-items:center; box-sizing:border-box; padding:3px 10px; min-height:26px;
+        border-radius:13px; border:1px solid var(--divider-color, #ddd); font:inherit; font-size:.78rem; line-height:1.2;
+        color:var(--primary-color, #03a9f4); background:transparent; cursor:pointer; -webkit-user-select:none; user-select:none; }
+      .pebs-mk-zettel button:focus-visible { outline:2px solid var(--primary-color, #03a9f4); outline-offset:1px; }
+      .pebs-mk-zettel button.pebs-mk-zu { color:var(--secondary-text-color, #727272); }`;
+    }
+
+    // Markierter Text in dieser Karte?
+    markiert() {
+      let s = null;
+      try {
+        s = this.wurzel.getSelection ? this.wurzel.getSelection() : document.getSelection();
+      } catch (e) {
+        s = null;
+      }
+      if (!s || s.isCollapsed || !s.rangeCount || !String(s).trim()) return false;
+      const drin = (n) => !!n && (n === this.wurzel.host || this.wurzel.contains(n));
+      if (drin(s.anchorNode) || drin(s.focusNode)) return true;
+      try {
+        const r = s.getComposedRanges ? s.getComposedRanges({ shadowRoots: [this.wurzel] })[0] : null;
+        return !!r && (drin(r.startContainer) || drin(r.endContainer));
+      } catch (e) {
+        return false;
+      }
+    }
+
+    belegt() {
+      if (this.zettelEl && !this.zettelEl.isConnected) this.zettelZu(false);
+      return !!this.zettelEl || this.markiert();
+    }
+
+    // Am Anfang des Neuzeichnens: if (this._mk.halten(() => this._render())) return; – später kommt jeder Aufruf einmal dran
+    halten(weiter) {
+      if (!this.belegt()) return false;
+      const k = String(weiter);
+      this.wartet.delete(k);
+      this.wartet.set(k, weiter);
+      PebsMarkieren.wartende.add(this);
+      return true;
+    }
+
+    nachholen() {
+      if (PebsMarkieren.unten || this.belegt()) return;
+      PebsMarkieren.wartende.delete(this);
+      const alle = [...this.wartet.values()];
+      this.wartet.clear();
+      alle.forEach((f) => {
+        try {
+          f();
+        } catch (e) {
+          console.error(e);
+        }
+      });
+    }
+
+    // Knopf antippen beendet die Markierung, damit er wirkt; in Text tippen erledigt der Browser selbst
+    _runter(e) {
+      if (e.button || !this.markiert()) return;
+      let weg = !!this.opt.nurIn;
+      for (const el of e.composedPath()) {
+        if (el === this.wurzel) break;
+        if (!el || el.nodeType !== 1) continue;
+        if (el.matches(PebsMarkieren.STEUERUNG)) {
+          weg = true;
+          break;
+        }
+        const st = getComputedStyle(el);
+        const us = st.userSelect || st.webkitUserSelect;
+        if (us && us !== "auto") {
+          weg = us === "none";
+          break;
+        }
+      }
+      if (weg) {
+        try {
+          document.getSelection().removeAllRanges();
+        } catch (e2) {
+          /* nichts */
+        }
+      }
+    }
+
+    // Ende einer Markierung (ziehen, doppelt oder dreifach klicken): nicht auf- und zuklappen oder auswählen
+    _klickVorher(e) {
+      if (e.button || !this.markiert()) return;
+      let zusammenfassung = false;
+      for (const el of e.composedPath()) {
+        if (el === this.wurzel) break;
+        if (!el || el.nodeType !== 1) continue;
+        if (el.matches(PebsMarkieren.STEUERUNG)) return;
+        if (el.localName === "summary") zusammenfassung = true;
+      }
+      e.stopImmediatePropagation();
+      e.stopPropagation();
+      if (zusammenfassung) e.preventDefault();
+    }
+
+    _klickNachher(e) {
+      if (e.button || this.markiert()) return;
+      let quelle = null;
+      for (const el of e.composedPath()) {
+        if (el === this.wurzel) break;
+        if (!el || el.nodeType !== 1) continue;
+        if (el.classList.contains("pebs-mk-zettel") || el.matches(PebsMarkieren.AKTION)) return;
+        if (this.opt.aktionen && el.matches(this.opt.aktionen)) return;
+        if (!quelle) quelle = PebsMarkieren.quelle(el, this.opt.titel);
+      }
+      if (!quelle) return;
+      // erst nach den Klick-Handlern der Karte: zeichnet sie dabei neu, war es eine Aktion – dann kein Zettel
+      const pfad = e.composedPath();
+      const ort = { clientX: e.clientX, clientY: e.clientY, composedPath: () => pfad };
+      setTimeout(() => {
+        if (quelle.el.isConnected && !this.markiert()) {
+          this.zeigen(quelle.html != null ? quelle.html : { text: quelle.text }, ort, quelle.el);
+        }
+      }, 0);
+    }
+
+    static quelle(el, mitTitel) {
+      const tip = el.getAttribute("data-tip");
+      if (tip && tip.trim()) return { el, html: tip };
+      if (typeof SVGElement !== "undefined" && el instanceof SVGElement) {
+        const t = [...el.children].find((k) => k.localName === "title");
+        const text = t ? t.textContent.trim() : "";
+        if (text) return { el, text };
+      }
+      const titel = mitTitel ? (el.getAttribute("title") || "").trim() : "";
+      return titel ? { el, text: titel } : null;
+    }
+
+    // Zettel mit den Werten (html: Text mit HTML der Karte, sonst { text }); behaelter: wohin (auch die Wurzel selbst)
+    zeigen(inhaltWert, ereignis, el, behaelter) {
+      this.zettelZu(false);
+      const pfad = ereignis && ereignis.composedPath ? ereignis.composedPath() : [];
+      // Kind ohne eigenes Schatten-DOM (dort würde der Zettel nicht gezeigt), sonst die Wurzel selbst
+      const ohne = (x) => x && x.nodeType === 1 && !x.shadowRoot && !/^(style|link|script|template)$/.test(x.localName);
+      behaelter = behaelter
+        || pfad.find((x) => x && x.localName === "ha-card" && this.wurzel.contains(x))
+        || (el && el.closest && el.closest("ha-card"))
+        || this.wurzel.querySelector("ha-card")
+        || [...this.wurzel.children].find(ohne)
+        || this.wurzel;
+      const mass = behaelter.host || behaelter; // an der Wurzel selbst: an der Karte messen
+      const z = document.createElement("div");
+      z.className = "pebs-mk-zettel";
+      z.setAttribute("role", "dialog");
+      z.setAttribute("aria-label", "Werte");
+      z.innerHTML = '<div class="pebs-mk-inhalt"></div><div class="pebs-mk-leiste">'
+        + '<button type="button" class="pebs-mk-kopieren">Kopieren</button>'
+        + '<button type="button" class="pebs-mk-zu" title="Schließen" aria-label="Schließen">✕</button></div>';
+      const inhalt = z.firstElementChild;
+      if (typeof inhaltWert === "string") inhalt.innerHTML = inhaltWert;
+      else {
+        inhalt.textContent = (inhaltWert && inhaltWert.text) || "";
+        inhalt.classList.add("pebs-mk-text");
+      }
+      z.querySelector(".pebs-mk-kopieren").addEventListener("click", async (ev) => {
+        ev.stopPropagation();
+        const k = ev.currentTarget;
+        const ok = await PebsMarkieren.kopieren(inhalt.innerText.trim());
+        k.textContent = ok ? "✓ Kopiert" : "✗ Nicht kopiert";
+        clearTimeout(k._uhr);
+        k._uhr = setTimeout(() => { k.textContent = "Kopieren"; }, 1800);
+      });
+      z.querySelector(".pebs-mk-zu").addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this.zettelZu();
+      });
+      if (getComputedStyle(mass).position === "static") mass.style.position = "relative";
+      behaelter.appendChild(z);
+      this.zettelEl = z;
+      PebsMarkieren.offen.add(this);
+      if (this.tippsBlatt) this.tippsBlatt.disabled = false;
+      this._legen(z, mass, ereignis, el);
+    }
+
+    _legen(z, b, e, el) {
+      const er = el && el.getBoundingClientRect ? el.getBoundingClientRect() : b.getBoundingClientRect();
+      const x = e && e.clientX ? e.clientX : er.left + er.width / 2;
+      const y = e && e.clientY ? e.clientY : er.top + er.height / 2;
+      const br = b.getBoundingClientRect();
+      const ox = br.left + b.clientLeft;
+      const oy = br.top + b.clientTop;
+      const zb = z.offsetWidth;
+      const zh = z.offsetHeight;
+      const bb = b.clientWidth;
+      const bh = b.clientHeight;
+      const links = Math.max(4, Math.min(x - ox - zb / 2, bb - zb - 4));
+      let oben = y - oy + 16;
+      if (oben + zh > bh - 4 && y - oy - zh - 16 >= 4) oben = y - oy - zh - 16;
+      const st = getComputedStyle(b);
+      const schneidet = st.overflowX !== "visible" || st.overflowY !== "visible";
+      if (schneidet && (oben + zh > bh - 2 || oben < 2 || zb > bb - 8)) {
+        // Karte zu klein und schneidet ab: über allem am Bildschirm festmachen
+        z.style.position = "fixed";
+        const fl = Math.max(4, Math.min(x - zb / 2, window.innerWidth - zb - 4));
+        const fo = y + 16 + zh > window.innerHeight - 4 ? Math.max(4, y - zh - 16) : y + 16;
+        z.style.left = `${fl}px`;
+        z.style.top = `${fo}px`;
+        const ist = z.getBoundingClientRect(); // ein Vorfahr mit transform verschiebt „fixed“ – ausgleichen
+        z.style.left = `${2 * fl - ist.left}px`;
+        z.style.top = `${2 * fo - ist.top}px`;
+        return;
+      }
+      z.style.left = `${links}px`;
+      z.style.top = `${oben}px`;
+    }
+
+    zettelZu(nachholen = true) {
+      if (this.zettelEl) this.zettelEl.remove();
+      this.zettelEl = null;
+      PebsMarkieren.offen.delete(this);
+      if (this.tippsBlatt) this.tippsBlatt.disabled = true;
+      if (nachholen) PebsMarkieren.spaeter();
+    }
+
+    static async kopieren(text) {
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+      } catch (e) {
+        /* weiter mit dem alten Weg */
+      }
+      const feld = document.createElement("textarea");
+      feld.value = text;
+      feld.setAttribute("readonly", "");
+      feld.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;";
+      document.body.appendChild(feld);
+      feld.select();
+      let ok = false;
+      try {
+        ok = document.execCommand("copy");
+      } catch (e) {
+        ok = false;
+      }
+      feld.remove();
+      return ok;
+    }
+
+    static spaeter(ms = 150) {
+      clearTimeout(PebsMarkieren.uhr);
+      PebsMarkieren.uhr = setTimeout(() => [...PebsMarkieren.wartende].forEach((m) => m.nachholen()), ms);
+    }
+
+    static global() {
+      if (PebsMarkieren.bereit || typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+      PebsMarkieren.bereit = true;
+      document.addEventListener("selectionchange", () => PebsMarkieren.spaeter());
+      window.addEventListener("pointerdown", (e) => {
+        PebsMarkieren.unten = true;
+        const pfad = e.composedPath();
+        [...PebsMarkieren.offen].forEach((m) => {
+          if (!pfad.includes(m.zettelEl)) m.zettelZu();
+        });
+        // Tipp außerhalb einer wartenden Karte beendet deren Markierung – wo nichts markierbar ist, hebt der Browser
+        // sie sonst nicht auf und die Karte bliebe angehalten
+        if (!e.button) {
+          [...PebsMarkieren.wartende].forEach((m) => {
+            if (!pfad.includes(m.wurzel.host) && m.markiert()) {
+              try {
+                document.getSelection().removeAllRanges();
+              } catch (e2) {
+                /* nichts */
+              }
+            }
+          });
+        }
+      }, true);
+      const hoch = () => {
+        PebsMarkieren.unten = false;
+        PebsMarkieren.spaeter(300);
+      };
+      window.addEventListener("pointerup", hoch, true);
+      window.addEventListener("pointercancel", hoch, true);
+      window.addEventListener("keydown", (e) => {
+        if (e.key === "Escape") [...PebsMarkieren.offen].forEach((m) => m.zettelZu());
+      }, true);
+    }
+  }
+  PebsMarkieren.wartende = new Set();
+  PebsMarkieren.offen = new Set();
+  PebsMarkieren.unten = false;
+  PebsMarkieren.LEER = { halten: () => false, zeigen() {}, zettelZu() {}, markiert: () => false };
+  PebsMarkieren.STEUERUNG = "button, a[href], input, select, textarea, label, option, [role=tab], [role=link], [role=menuitem], "
+    + "[role=option], [role=checkbox], [role=switch], [role=slider], [contenteditable]:not([contenteditable=false]), ha-icon-button, "
+    + "ha-button, mwc-button, ha-switch, ha-checkbox, ha-radio, ha-select, ha-textfield, ha-slider, ha-formfield";
+  PebsMarkieren.AKTION = `${PebsMarkieren.STEUERUNG}, summary, [role=button], [data-aktion], [data-action], [data-a], [data-tab], [data-pick], [onclick]`;
+  PebsMarkieren.NICHT_MARKIERBAR = "button, label, select, option, [role=tab], [role=switch], [role=checkbox], [draggable=true], "
+    + "ha-icon, ha-svg-icon, ha-state-icon, ha-icon-button, ha-button, mwc-button, ha-switch, ha-checkbox, ha-radio, ha-slider, ha-select";
+  // ------------------------------------------------------------------ Ende „Markieren und kopieren“
+
   class FahrtenbuchKarte extends HTMLElement {
     // Rückmeldung beim Speichern im Dialog (Knopf blinkt, dann ✓ oder ✗); der Dialog wird jedes Mal neu angelegt
     get _spDlg() {
@@ -1724,6 +2067,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
     constructor() {
       super();
       this.attachShadow({ mode: "open" });
+      this._mk = new PebsMarkieren(this.shadowRoot, { tips: ".sc-tip" });
       this._daten = null;
       this._monat = "";
       this._ladeNr = 0;
@@ -2001,6 +2345,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
     }
 
     _render() {
+      if (this._mk.halten(() => this._render())) return;
       if (!this._cfg || !this._hass) return;
       this.classList.toggle("dunkel", !!(this._hass.themes && this._hass.themes.darkMode));
       this._tipEl = null;
@@ -2038,8 +2383,12 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         try { localStorage.setItem("fbk_aw", JSON.stringify(this._aw)); } catch (err) { /* egal */ }
         this._render();
       } else if (a === "sp") {
-        if (this._tipEl === el && this._tipFest) this._tipWeg();
-        else this._tipZeigen(el, true);
+        // Antippen: Werte der Säule als Zettel, der stehen bleibt und sich markieren und kopieren lässt
+        this._tipZeigen(el, false);
+        const tip = el.closest(".sc") && el.closest(".sc").querySelector(".sc-tip");
+        const html = tip && !tip.hidden ? tip.innerHTML : "";
+        this._tipWeg();
+        if (html) this._mk.zeigen(html, e, el);
       } else if (a === "monat") {
         const monate = [...((d && d.monate) || [])].sort();
         const neu = monate[monate.indexOf(this._monat) + parseInt(v, 10)];
