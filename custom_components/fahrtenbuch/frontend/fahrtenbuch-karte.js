@@ -27,7 +27,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.8.0";
+const FBK_VERSION = "1.9.0";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
 const WT_LANG = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
@@ -421,6 +421,7 @@ export function hilfeAllgemeinHtml(m) {
     `Beim ${v} rechnet das Fahrtenbuch nach der Volltank-Methode. Bis zwei Volltankungen da sind, nimmt der Vergleich einen angenommenen Verbrauch.`,
     `Fehlt etwas, etwa nach einem Ausfall: Einstellungen → „Aus dem Verlauf nachtragen“ sucht in den letzten 10 Tagen nach fehlenden Fahrten und Ladungen.`,
     `Alles liegt nur in deinem Home Assistant (mit täglicher Sicherung für 14 Tage). Adressen über OpenStreetMap gibt es nur, wenn du sie in den Einstellungen einschaltest.`,
+    `<b>Speichern:</b> Der Knopf in der Maske blinkt „Wird gespeichert …“. Danach schließt sich die Maske und die Karte meldet, was gespeichert ist – klappt es nicht, bleibt sie offen, der Knopf zeigt rot „✗ Nicht gespeichert“ und der Grund steht in der Maske.`,
   ]);
 }
 
@@ -1156,7 +1157,7 @@ export function fahrtDialogHtml(d, m) {
   if (f.laden_dazwischen) h += `<div class="info klein">${icon("mdi:information-outline")}<span>Am Ende war der Akku voller als am Start – vermutlich wurde zwischendurch geladen. Für diese Fahrt gibt es deshalb keinen Verbrauch.</span></div>`;
   h += fehlerZeile(d);
   h += `</div>`;
-  h += dFuss(knopf("loeschen", "Löschen", "rot", d, "mdi:delete"), knopf("zu", "Abbrechen", "", d) + knopf("speichern", d.busy ? "Speichere …" : "Speichern", "haupt", d));
+  h += dFuss(knopf("loeschen", "Löschen", "rot", d, "mdi:delete"), knopf("zu", "Abbrechen", "", d) + knopf("speichern", "Speichern", "haupt", d));
   return h;
 }
 
@@ -1198,7 +1199,7 @@ export function ladungDialogHtml(d, m) {
   h += feld("Notiz", eingabe("notiz", x.notiz, { ph: "optional" }));
   h += fehlerZeile(d);
   h += `</div>`;
-  h += dFuss(knopf("loeschen", "Löschen", "rot", d, "mdi:delete"), knopf("zu", "Abbrechen", "", d) + knopf("speichern", d.busy ? "Speichere …" : "Speichern", "haupt", d));
+  h += dFuss(knopf("loeschen", "Löschen", "rot", d, "mdi:delete"), knopf("zu", "Abbrechen", "", d) + knopf("speichern", "Speichern", "haupt", d));
   return h;
 }
 
@@ -1224,7 +1225,7 @@ export function tankenDialogHtml(d, m) {
   const links = neu ? "" : knopf("loeschen", "Löschen", "rot", d, "mdi:delete");
   const rechts = d.frage
     ? knopf("korrigieren", "Korrigieren", "", d) + knopf("trotzdem", "Ja, stimmt – speichern", "haupt", d)
-    : knopf("zu", "Abbrechen", "", d) + knopf("speichern", d.busy ? "Speichere …" : "Speichern", "haupt", d);
+    : knopf("zu", "Abbrechen", "", d) + knopf("speichern", "Speichern", "haupt", d);
   return h + dFuss(links, rechts);
 }
 
@@ -1262,7 +1263,7 @@ export function einstellungenHtml(d, m) {
   if (d.info) h += `<div class="info">${icon("mdi:check")}<span>${esc(d.info)}</span></div>`;
   h += fehlerZeile(d);
   h += `</div>`;
-  return h + dFuss("", knopf("zu", "Abbrechen", "", d) + knopf("speichern", d.busy ? "Speichere …" : "Speichern", "haupt", d));
+  return h + dFuss("", knopf("zu", "Abbrechen", "", d) + knopf("speichern", "Speichern", "haupt", d));
 }
 
 export function dialogHtml(d, m) {
@@ -1546,8 +1547,180 @@ function fehlerText(err) {
   return (err && (err.message || (err.body && err.body.message) || err.code)) || String(err);
 }
 
+// ------------------------------------------------------------------ Rückmeldung beim Speichern (gleich in allen peBs-Karten)
+// Der gedrückte Knopf blinkt „Wird gespeichert …“, danach steht dort „✓ Gespeichert“ oder „✗ Nicht gespeichert“ mit dem
+// Grund darunter. Der Zustand hängt am Merkmal des Knopfs (Aktion, Formular, Kennung, Beschriftung) und übersteht so
+// das Neuzeichnen der Karte. arbeit() meldet: false = nicht gespeichert, Text = nicht gespeichert mit Grund,
+// Fehler werfen = nicht gespeichert mit Fehlertext, null = abgebrochen bzw. Rückfrage (keine Anzeige),
+// alles andere = gespeichert.
+class PebsSpeichern {
+  constructor(wurzel) {
+    this.wurzel = wurzel;
+    this.stand = null;
+    this.geaendert = new Set();
+    try {
+      const blatt = new CSSStyleSheet();
+      blatt.replaceSync(PebsSpeichern.STIL);
+      wurzel.adoptedStyleSheets = [...wurzel.adoptedStyleSheets, blatt];
+    } catch (e) {
+      /* ohne eigenen Stil: nur der Text am Knopf wechselt */
+    }
+    this.beobachter = typeof MutationObserver === "undefined" ? null : new MutationObserver(() => this.anwenden());
+  }
+
+  static merkmal(knopf) {
+    const attr = (el) => [...el.attributes]
+      .filter((a) => /^(data-|id$|name$|value$|type$)/.test(a.name))
+      .map((a) => `${a.name}=${a.value}`).join(",");
+    const teile = [`${knopf.tagName}[${attr(knopf)}]`];
+    const form = knopf.closest("form");
+    if (form) {
+      teile.push(`form[${attr(form)}]`);
+      form.querySelectorAll('input[type="hidden"]').forEach((i) => teile.push(`${i.name}=${i.value}`));
+    }
+    for (let el = knopf.parentElement; el; el = el.parentElement) {
+      const d = el.dataset || {};
+      if (el !== form && (d.id || d.key || d.uid)) {
+        teile.push(`${el.tagName}[${d.id || ""},${d.key || ""},${d.uid || ""}]`);
+        break;
+      }
+    }
+    teile.push(knopf._pebsSp ? knopf._pebsSp.text : (knopf.textContent || "").trim());
+    return teile.join("|");
+  }
+
+  // arbeit ausführen und den Stand am Knopf zeigen; texte: {laeuft, ok, fehler} ersetzt die Standardtexte
+  async speichern(knopf, arbeit, texte = {}) {
+    if (!knopf || !knopf.isConnected) return arbeit();
+    const merkmal = PebsSpeichern.merkmal(knopf);
+    if (this.stand && this.stand.merkmal === merkmal && this.stand.phase === "laeuft") return undefined; // läuft schon
+    this.beenden();
+    const s = {
+      merkmal, phase: "laeuft", grund: "",
+      texte: { laeuft: "Wird gespeichert …", ok: "✓ Gespeichert", fehler: "✗ Nicht gespeichert", ...texte },
+    };
+    this.stand = s;
+    this.anwenden();
+    const beginn = Date.now();
+    let ergebnis;
+    let grund = "";
+    try {
+      ergebnis = await arbeit();
+    } catch (e) {
+      ergebnis = false;
+      grund = String(e?.message || e || "");
+    }
+    if (ergebnis === null && !grund) {
+      if (this.stand === s) this.beenden();
+      return null;
+    }
+    if (typeof ergebnis === "string") grund = ergebnis;
+    const ok = ergebnis !== false && typeof ergebnis !== "string" && !grund;
+    const rest = 450 - (Date.now() - beginn); // „Wird gespeichert …“ kurz sichtbar lassen
+    if (rest > 0) await new Promise((fertig) => setTimeout(fertig, rest));
+    if (this.stand !== s) return ergebnis;
+    s.phase = ok ? "ok" : "fehler";
+    s.grund = ok ? "" : grund;
+    this.anwenden();
+    clearTimeout(this.uhr);
+    this.uhr = setTimeout(() => {
+      if (this.stand === s) this.beenden();
+    }, ok ? 2500 : 6000);
+    return ergebnis;
+  }
+
+  anwenden() {
+    const s = this.stand;
+    if (!s || !this.wurzel) return;
+    this.beobachter?.disconnect();
+    try {
+      for (const k of this.wurzel.querySelectorAll("button")) {
+        const merk = k._pebsSp ? k._pebsSp.merkmal : PebsSpeichern.merkmal(k);
+        if (merk === s.merkmal) this.zeigen(k, s);
+      }
+    } finally {
+      this.beobachter?.observe(this.wurzel, { childList: true, subtree: true });
+    }
+  }
+
+  zeigen(k, s) {
+    if (!k._pebsSp) {
+      k._pebsSp = { merkmal: s.merkmal, html: k.innerHTML, text: (k.textContent || "").trim(), phase: "" };
+      this.geaendert.add(k);
+    }
+    if (k._pebsSp.phase === s.phase) return;
+    k._pebsSp.phase = s.phase;
+    k.classList.remove("pebs-sp-laeuft", "pebs-sp-ok", "pebs-sp-fehler");
+    k.classList.add(`pebs-sp-${s.phase}`);
+    k.textContent = s.texte[s.phase];
+    if (s.phase === "laeuft") k.setAttribute("aria-busy", "true");
+    else k.removeAttribute("aria-busy");
+    // Liegt der Knopf nach dem Neuzeichnen in einem zugeklappten Bereich, steht der Stand an dessen Überschrift
+    let zu = null;
+    for (let el = k.parentElement; el && el !== this.wurzel; el = el.parentElement) {
+      if (el.tagName === "DETAILS" && !el.open) zu = el;
+    }
+    const ueberschrift = zu && zu.querySelector(":scope > summary");
+    k._pebsSpMarke?.remove();
+    k._pebsSpMarke = null;
+    if (ueberschrift) {
+      const m = document.createElement("span");
+      m.className = `pebs-sp-marke pebs-sp-${s.phase}`;
+      m.textContent = s.texte[s.phase];
+      ueberschrift.appendChild(m);
+      k._pebsSpMarke = m;
+    }
+    k._pebsSpGrund?.remove();
+    if (s.phase === "fehler" && s.grund) {
+      const g = document.createElement("span");
+      g.className = "pebs-sp-grund";
+      g.setAttribute("role", "alert");
+      g.textContent = s.grund;
+      if (k.parentElement) k.parentElement.appendChild(g); // unter die Knopfreihe, nicht zwischen die Knöpfe
+      else k.insertAdjacentElement("afterend", g);
+      k._pebsSpGrund = g;
+    }
+  }
+
+  beenden() {
+    clearTimeout(this.uhr);
+    this.stand = null;
+    this.beobachter?.disconnect();
+    for (const k of this.geaendert) {
+      k._pebsSpGrund?.remove();
+      k._pebsSpMarke?.remove();
+      if (k.isConnected && k._pebsSp) {
+        k.innerHTML = k._pebsSp.html;
+        k.classList.remove("pebs-sp-laeuft", "pebs-sp-ok", "pebs-sp-fehler");
+        k.removeAttribute("aria-busy");
+      }
+      delete k._pebsSp;
+      delete k._pebsSpGrund;
+      delete k._pebsSpMarke;
+    }
+    this.geaendert.clear();
+  }
+}
+PebsSpeichern.STIL = `
+  .pebs-sp-laeuft { pointer-events:none; cursor:progress; animation:pebs-sp-blinken .9s ease-in-out infinite; }
+  .pebs-sp-ok { background:var(--success-color, #43a047) !important; border-color:var(--success-color, #43a047) !important; color:#fff !important; }
+  .pebs-sp-fehler { background:var(--error-color, #db4437) !important; border-color:var(--error-color, #db4437) !important; color:#fff !important; }
+  .pebs-sp-marke { display:inline-block; margin-left:8px; padding:1px 8px; border-radius:10px; font-size:.78rem; font-weight:600; vertical-align:middle; }
+  .pebs-sp-grund { display:block; flex-basis:100%; margin-top:4px; color:var(--error-color, #db4437); font-size:.8rem; line-height:1.3; }
+  @keyframes pebs-sp-blinken { 50% { opacity:.35; } }
+  @media (prefers-reduced-motion: reduce) { .pebs-sp-laeuft { animation:none; opacity:.6; } }
+`;
+
 if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" && !customElements.get("fahrtenbuch-karte")) {
   class FahrtenbuchKarte extends HTMLElement {
+    // Rückmeldung beim Speichern im Dialog (Knopf blinkt, dann ✓ oder ✗); der Dialog wird jedes Mal neu angelegt
+    get _spDlg() {
+      const wurzel = this._dlgHost && this._dlgHost.shadowRoot;
+      if (!wurzel) return null;
+      if (!this.__spDlg || this.__spDlg.wurzel !== wurzel) this.__spDlg = new PebsSpeichern(wurzel);
+      return this.__spDlg;
+    }
+
     constructor() {
       super();
       this.attachShadow({ mode: "open" });
@@ -2161,7 +2334,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       } else if (a === "fahrer") {
         d.f.fahrer = d.f.fahrer === v ? "" : v;
         this._dialogRender(false);
-      } else if (a === "speichern") this._speichern();
+      } else if (a === "speichern") this._spDlg.speichern(el, () => this._speichern());
       else if (a === "loeschen") {
         d.schritt = "loeschen";
         d.fehler = "";
@@ -2171,7 +2344,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         d.fehler = "";
         this._dialogRender(true);
       } else if (a === "del") this._loeschen();
-      else if (a === "trotzdem") this._tankenSpeichern(true);
+      else if (a === "trotzdem") this._spDlg.speichern(el, () => this._tankenSpeichern(true));
       else if (a === "korrigieren") {
         d.frage = "";
         this._dialogRender(false);
@@ -2369,11 +2542,13 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       this._dialogRender(false);
     }
 
+    // Fehler im Dialog zeigen; gibt false zurück (= nicht gespeichert, für die Rückmeldung am Knopf)
     _dlgFehler(text) {
-      if (!this._dlg) return;
+      if (!this._dlg) return false;
       this._dlg.busy = false;
       this._dlg.fehler = text;
       this._dialogRender(false);
+      return false;
     }
 
     _nachAenderung(text) {
@@ -2390,12 +2565,13 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
 
     // ---- Speichern ----
 
+    // Ergebnis für die Rückmeldung am Knopf: true = gespeichert, false = nicht (Grund im Dialog), null = Rückfrage
     _speichern() {
       const art = this._dlg.art;
-      if (art === "fahrt") this._fahrtSpeichern();
-      else if (art === "ladung") this._ladungSpeichern();
-      else if (art === "tanken") this._tankenSpeichern(false);
-      else this._einstellungenSpeichern();
+      if (art === "fahrt") return this._fahrtSpeichern();
+      if (art === "ladung") return this._ladungSpeichern();
+      if (art === "tanken") return this._tankenSpeichern(false);
+      return this._einstellungenSpeichern();
     }
 
     async _fahrtSpeichern() {
@@ -2414,8 +2590,9 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
           fahrer: String(x.fahrer || "").trim(), notiz: String(x.notiz || "").trim(),
         }));
         this._nachAenderung(x.vonMerken || x.nachMerken ? "Gespeichert – der Name gilt jetzt für alle Fahrten an diesem Ort" : "Fahrt gespeichert");
+        return true;
       } catch (err) {
-        this._dlgFehler("Nicht gespeichert: " + fehlerText(err));
+        return this._dlgFehler("Nicht gespeichert: " + fehlerText(err));
       }
     }
 
@@ -2448,8 +2625,9 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         }
         await this._pruefe(await this._dienst("fahrtenbuch_aendern", daten));
         this._nachAenderung(x.preisMerken ? "Gespeichert – der Preis gilt jetzt für alle Ladungen an diesem Ort" : "Ladung gespeichert");
+        return true;
       } catch (err) {
-        this._dlgFehler("Nicht gespeichert: " + fehlerText(err));
+        return this._dlgFehler("Nicht gespeichert: " + fehlerText(err));
       }
     }
 
@@ -2459,7 +2637,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         // erst den Beleg fertig hochladen, damit er mit der Tankung gespeichert wird
         this._beschaeftigt(true);
         await d.belegHochladen;
-        if (this._dlg !== d) return;
+        if (this._dlg !== d) return null;
         d.busy = false;
       }
       const erg = tankDaten(d.f);
@@ -2469,11 +2647,11 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       try {
         const r = await this._dienst("fahrtenbuch_tanken", erg.daten);
         if (r && r.frage) {
-          if (!this._dlg) return;
+          if (!this._dlg) return null;
           d.busy = false;
           d.frage = r.fehler || "Bitte prüfen.";
           this._dialogRender(false);
-          return;
+          return null;
         }
         await this._pruefe(r);
         const gespeichert = d.f.beleg || "";
@@ -2482,8 +2660,9 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         let text = "Tankung gespeichert";
         if (t && istZahl(t.l100)) text += ` – ${zahl(t.l100, 1)}${NB}l/100${NB}km`;
         this._nachAenderung(text);
+        return true;
       } catch (err) {
-        this._dlgFehler("Nicht gespeichert: " + fehlerText(err));
+        return this._dlgFehler("Nicht gespeichert: " + fehlerText(err));
       }
     }
 
@@ -2507,8 +2686,9 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         await this._pruefe(await this._dienst("fahrtenbuch_einstellungen", { sonne_ct: sonne, adressen_osm: !!x.osm }));
         for (const a of ortAenderungen) await this._pruefe(await this._dienst("fahrtenbuch_einstellungen", a));
         this._nachAenderung(osmNeu ? "Gespeichert – Adressen werden im Hintergrund nachgeschlagen" : "Einstellungen gespeichert");
+        return true;
       } catch (err) {
-        this._dlgFehler("Nicht gespeichert: " + fehlerText(err));
+        return this._dlgFehler("Nicht gespeichert: " + fehlerText(err));
       }
     }
 
