@@ -118,6 +118,47 @@ Betrag: EUR 64,23""",
         {"liter": None, "preis_l": None, "betrag": None, "sicher": False},
     ),
     "leer": ("", {"liter": None, "preis_l": None, "betrag": None, "datum": None, "tankstelle": None}),
+    # Ab 1.13.1: keine Tankung ohne ausdrückliche Literangabe – auch wenn a × b = c aufgeht (alles frei erfunden)
+    "lohnabrechnung_faktor_1": (
+        """Musterfirma GmbH · Beispielweg 1 · 12345 Musterstadt
+Verdienstabrechnung Oktober 2026
+Bezeichnung                Menge     Faktor        Betrag
+Gehalt                                          3.000,00
+VWL Arbeitgeberanteil                              26,59
+Stundenfaktor                        1,000
+Gesamtbrutto                                    3.026,59
+Lohnsteuer                                        412,33
+VWL Überweisung                                    26,59
+Auszahlungsbetrag                               2.023,45 EUR""",
+        {"liter": None, "preis_l": None, "betrag": None, "sicher": False},
+    ),
+    "kassenbon_kg_x_preis": (
+        (
+            "Lidl sagt Danke\nBananen\n0,650 kg x 1,99 EUR/kg 1,29 A\nKartoffeln\n1,250 kg x 2,49 EUR/kg 3,11 A\n"
+            "zu zahlen 4,40"
+        ),
+        {"sicher": False},
+    ),
+    "kassenbon_ohne_einheit": ("Musterladen\nKaese lose\n3,64 x 3,00 10,92 B\nSumme EUR 10,92", {"sicher": False}),
+    "rechnung_menge": (
+        "Pos. Artikel Menge Einzelpreis Gesamt\n1 Schrauben Menge 5,00 x 1,50 7,50\nSumme 7,50 EUR",
+        {"sicher": False},
+    ),
+    "anzahl_eins": ("Antrag\nAnzahl 1,00 x 1,50 1,50\nBetrag 1,50 EUR", {"sicher": False}),
+    "laden_kwh": ("Musterstrom mobility\nLadevorgang 23,45 kWh x 0,89 EUR/kWh 20,87 EUR\nSumme 20,87 EUR",
+                  {"sicher": False}),
+    "stundenzettel": ("Stundenzettel\nMontag 8,00 h x 1,250 10,00\nSumme 10,00 EUR", {"sicher": False}),
+    "liter_gleich_betrag_kein_preis": ("Musterbeleg\nMenge 75,83 l\nBetrag 75,83 EUR",
+                                       {"liter": None, "preis_l": None, "betrag": None, "sicher": False}),
+    # … mit „l“ und „€/l“ zählt auch ein Literpreis von genau 1,000 (Autogas)
+    "autogas_genau_1_euro": (
+        "Autogas Musterstadt\nAutogas 30,00 l x 1,000 EUR/l 30,00\nSumme EUR 30,00",
+        {"liter": 30.0, "preis_l": 1.0, "betrag": 30.0, "sicher": True},
+    ),
+    "preis_je_liter_davor": (
+        "Tankautomat\nSuper E10 16,81\nPreis/Liter 1,969\nBetrag 33,10 EUR",
+        {"liter": 16.81, "preis_l": 1.969, "betrag": 33.10, "sicher": True},
+    ),
 }
 
 
@@ -509,6 +550,24 @@ async def test_neuer_beleg_aus_paperless_wird_vorgeschlagen(hass: ha_attrappe.Fa
     assert erg["tage"] == 3 and erg["vorgeschlagen"] == 0
     assert [e["aktion"] for e in erg["ergebnis"]] == ["schon im Fahrtenbuch", "schon geprüft"]
     assert len(ha_attrappe.SITZUNG.aufrufe) == 1
+
+
+async def test_lohnabrechnung_und_kassenbon_sind_keine_tankbelege(hass: ha_attrappe.FakeHass) -> None:
+    """1.13.1: Ein Faktor 1,000 mit einem doppelt genannten Betrag oder „kg x €/kg“ ergibt keinen Vorschlag mehr."""
+    tb = await starten(hass)
+    await hass.spaeter_ausloesen()
+    ha_attrappe.SITZUNG.aufrufe.clear()
+    ha_attrappe.SITZUNG.antworten.append(
+        dokumente(
+            dok(800, "Verdienstabrechnung Oktober 2026", BONS["lohnabrechnung_faktor_1"][0]),
+            dok(801, "Kassenbon Musterladen", BONS["kassenbon_kg_x_preis"][0]),
+        )
+    )
+    erg = await dienst(hass, "tankbelege_suchen")
+    assert erg["ok"] is True and erg["vorgeschlagen"] == 0
+    assert [e["aktion"] for e in erg["ergebnis"]] == ["kein Tankbeleg", "kein Tankbeleg"]
+    assert len(ha_attrappe.SITZUNG.aufrufe) == 1  # nichts heruntergeladen
+    assert tb.vorschlaege() == [] and {800, 801} <= set(tb.suche["geprueft"])
 
 
 async def test_beleg_aus_paperless_an_vorhandene_tankung(hass: ha_attrappe.FakeHass) -> None:

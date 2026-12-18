@@ -27,7 +27,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.13.0";
+const FBK_VERSION = "1.13.1";
 const FBK_HERKUNFT = "peBs Fahrtenbuch";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -445,6 +445,7 @@ export function hilfeTabHtml(m) {
     `„Tanken“ öffnet den Upload im peBs Assistent: Foto oder PDF vom Beleg. Paperless liest ihn, das Fahrtenbuch macht daraus eine Tankung für den ${v} – eingetragen wird im Assistenten, meist fehlt nur der km-Stand. Ab der zweiten Volltankung steht hier der Verbrauch.`,
     `Ohne Beleg: „ohne Beleg“ öffnet die Maske mit Datum, km-Stand, Litern und Preis.`,
     `Neue Tankbelege (auch E-Belege der Tankstellen-App, alle 20 Minuten aus Paperless) und Tankzahlungen laut peBs Kontoauszüge ohne passende Tankung stehen hier nur als Hinweis. Antippen springt in den peBs Assistent: Dort trägst du sie ein oder verwirfst sie („Kein Tankbeleg“, z. B. Waschanlage oder anderes Auto) – oben im Assistenten geht es wieder hierher zurück.`,
+    `Als Tankbeleg zählt ein Dokument aus Paperless nur, wenn Liter × €/l den Betrag ergibt und „l“ an der Menge oder „€/l“ am Preis steht – Lohnabrechnungen (Faktor 1,000), Kassenbons mit „kg x €/kg“ oder Ladebelege mit kWh zählen nicht.`,
     `Mehrere kleine Zahlungen an dieselbe Stelle (Waschanlage, Shop)? Dann schlägt das Fahrtenbuch im Assistenten eine Regel vor: Zahlungen an diesen Empfänger bis zu einem Betrag gelten künftig von selbst als „Kein Tankbeleg“. Regeln stehen dort unter „Verworfen“ zum Löschen.`,
     `Eine Tankung antippen öffnet die Maske zum Ändern. Einen Beleg dazu lädst du dort über den Assistenten hoch – passen Liter und Tag, hängt das Fahrtenbuch ihn selbst an. Gespeicherte Tankungen ändert das Fahrtenbuch nie selbst.`,
   ]);
@@ -452,6 +453,7 @@ export function hilfeTabHtml(m) {
     `„Tanken“ öffnet die Maske für den ${v}: Datum, km-Stand, Liter und Preis. Ab der zweiten Volltankung steht hier der Verbrauch.`,
     `Beleg: „Foto vom Beleg“ oder „Bild oder PDF“. Mit Paperless-ngx wird er dort abgelegt, Liter, €/l und Betrag werden gelesen und eingetragen. Gespeicherte Tankungen ändert das Fahrtenbuch nie selbst – beim Bearbeiten gibt es dafür „Werte übernehmen“.`,
     `Neue Tankbelege in Paperless (z. B. E-Belege der Tankstellen-App) prüft es alle 20 Minuten: Passt einer zu einer Tankung ohne Beleg, hängt er dort; sonst steht er hier als Vorschlag – antippen, km-Stand eintragen, speichern. Verwerfen lässt er sich auch (in Paperless bleibt er).`,
+    `Als Tankbeleg zählt ein Dokument aus Paperless nur, wenn Liter × €/l den Betrag ergibt und „l“ an der Menge oder „€/l“ am Preis steht – Lohnabrechnungen (Faktor 1,000), Kassenbons mit „kg x €/kg“ oder Ladebelege mit kWh zählen nicht.`,
     m.konto ? `Tankzahlungen laut peBs Kontoauszüge aus den letzten 60 Tagen ohne passende Tankung stehen oben: antippen zum Eintragen, ✕ = kein Tankbeleg (z. B. Waschanlage oder anderes Auto). Gespeichert wird von den Kontodaten nur, was du verworfen hast.` : "",
   ]);
   if (m.tab === "uebersicht") return hilfeHtml(m, "uebersicht", titel, [

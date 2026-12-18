@@ -6,6 +6,11 @@ Tankung, dazu Datum und Tankstelle:
   wenn die Texterkennung „l“ als „1“ liest oder noch ein Kaffee auf dem Bon steht – der Betrag ist dann der der
   Tankung, nicht die Summe des Bons. Bei mehreren passenden Dreiklängen gewinnt der mit den meisten Kennzeichen
   („l“ hinter der Menge, „€/l“ oder „x“ beim Preis, „Summe“/„EUR“ beim Betrag, Menge und Preis in derselben Zeile).
+- Ab 1.13.1 zählt ein Dreiklang nur mit ausdrücklicher Literangabe: „l“/„Liter“ an der Menge oder „€/l“ am Preis
+  („x“ allein reicht nicht – „0,650 kg x 1,99 EUR/kg“ auf einem Kassenbon ist keine Tankung). Eine Zahl mit anderer
+  Einheit dahinter (kg, Stk, kWh …) ist keine Literangabe, und unter 1 Liter ist es keine Tankung. „x × 1,000 = x“
+  beweist nichts (z. B. ein Faktor 1,000 und ein Betrag, der zweimal dasteht, in einer Lohnabrechnung) – das zählt
+  nur, wenn „l“ und „€/l“ beide dabeistehen.
 - Geht kein Dreiklang auf, zählen nur die Kennzeichen; ein fehlender Wert wird aus den beiden anderen berechnet.
   Das Ergebnis gilt dann als unsicher.
 - Rabatt (z. B. „ClubSmart Rabatt -0,77 EUR“): Geht Betrag − Rabatt im Gesamtbetrag auf, gilt der bezahlte Betrag.
@@ -67,7 +72,17 @@ _ZAHL_RE = re.compile(r"(?<![\d,.])(-?)(\d{1,3})[,.](\d{2,3})(?![\d]|[,.]\d)")
 _EINHEIT_L = r"(?:ltr\.?|liter|lt\.?|l|1|i|\|)"
 _LITER_NACH = re.compile(r"^\s*" + _EINHEIT_L + r"(?![\w,.])", re.IGNORECASE)
 _LITER_VOR = re.compile(r"(?<![/\w])(?:liter|menge|ltr|volumen)\b[^\d\n]{0,12}$", re.IGNORECASE)
+# Ausdrücklich Liter davor („Liter 16,81“) – „Menge“ steht auch auf Rechnungen und Kassenbons
+_LITER_VOR_AUSDRUECKLICH = re.compile(r"(?<![/\w])(?:liter|ltr)\b[^\d\n]{0,12}$", re.IGNORECASE)
+# Andere Einheit hinter der Zahl: keine Literangabe („0,650 kg“, „3 Stk“, „23,45 kWh“, „8,00 h“)
+_ANDERE_EINHEIT = re.compile(
+    r"^\s*(?:kg|g|gr|stk\.?|st\.|stück|ml|cl|m|cm|mm|m2|m²|qm|kwh|wh|h|std\.?|min)(?!\w)", re.IGNORECASE
+)
 _PREIS_NACH = re.compile(r"^\s*(?:eur|euro|€)?\s*/\s*" + _EINHEIT_L + r"(?!\w)", re.IGNORECASE)
+# Literpreis davor: „Preis/Liter: 1,969“, „Grundpreis EUR/l 1,969“, „je Liter 1,969“ (nicht „x“ allein)
+_PREIS_JE_LITER_VOR = re.compile(
+    r"(?:(?:grund)?preis\s*(?:eur|€)?\s*/\s*(?:ltr\.?|liter|l)|je\s+liter)\s*:?\s*$", re.IGNORECASE
+)
 # „x 1,969“, „Preis 1,969“, „Preis/Liter: 1,969“, „Grundpreis EUR/l 1,969“, „je Liter 1,969“
 _PREIS_VOR = re.compile(
     r"(?:[x×*@]|(?:grund)?preis(?:\s*(?:eur|€))?(?:\s*/\s*(?:ltr\.?|liter|l))?|je\s+liter)\s*:?\s*$",
@@ -89,6 +104,7 @@ _RABATT = re.compile(r"(?:rabatt|nachlass|erm[äa](?:ß|ss)igung|discount|gutsch
 _KEIN_KRAFTSTOFF = re.compile(r"(?:adblue|harnstoff|scheiben|wasch|frostschutz|\b[öo]l\b|motor[öo]l)", re.IGNORECASE)
 
 GRENZE_CENT = 0.015  # so genau muss Liter × Preis den Betrag treffen
+LITER_MIN = 1.0  # darunter ist es keine Tankung (z. B. „0,65 kg“ Obst, eine Flasche Wein)
 
 
 def _zahlen(text: str) -> list[dict[str, Any]]:
@@ -108,6 +124,7 @@ def _zahlen(text: str) -> list[dict[str, Any]]:
             vor = ohne_datum[max(0, m.start() - 26) : m.start()]
             zeile_vor = ohne_datum[: m.start()]
             preis_m = bool(_PREIS_NACH.match(nach) or _PREIS_VOR.search(vor))
+            andere = bool(_ANDERE_EINHEIT.match(nach))
             aus.append(
                 {
                     "i": len(aus),
@@ -117,8 +134,13 @@ def _zahlen(text: str) -> list[dict[str, Any]]:
                     "zeile": zi,
                     "art": art,
                     "rabatt_m": rabatt_m,
-                    "liter_m": bool(_LITER_NACH.match(nach) or _LITER_VOR.search(vor)),
+                    "andere_einheit": andere,
+                    "liter_m": not andere and bool(_LITER_NACH.match(nach) or _LITER_VOR.search(vor)),
+                    # ausdrücklich Liter: „l“/„Liter“ dahinter oder „Liter“ davor (nicht „Menge“)
+                    "liter_e": not andere and bool(_LITER_NACH.match(nach) or _LITER_VOR_AUSDRUECKLICH.search(vor)),
                     "preis_m": preis_m,
+                    # ausdrücklich je Liter: „€/l“ dahinter oder „Preis/Liter“, „je Liter“ davor
+                    "preis_je_l": bool(_PREIS_NACH.match(nach) or _PREIS_JE_LITER_VOR.search(vor)),
                     "betrag_m": not preis_m and bool(_BETRAG_NACH.match(nach) or _BETRAG_ZEILE.search(zeile_vor)),
                 }
             )
@@ -126,7 +148,7 @@ def _zahlen(text: str) -> list[dict[str, Any]]:
 
 
 def _ist_liter(z: dict[str, Any]) -> bool:
-    return not z["neg"] and 0.5 <= z["wert"] <= 150
+    return not z["neg"] and not z["andere_einheit"] and LITER_MIN <= z["wert"] <= 150
 
 
 def _ist_preis(z: dict[str, Any]) -> bool:
@@ -137,6 +159,18 @@ def _ist_betrag(z: dict[str, Any]) -> bool:
     return not z["neg"] and 0.4 <= z["wert"] <= 700 and z["dez"] == 2 and not z["preis_m"]
 
 
+def _eins(z: dict[str, Any]) -> bool:
+    return abs(z["wert"] - 1.0) < 1e-9
+
+
+def _tankung_moeglich(menge: dict[str, Any], p: dict[str, Any]) -> bool:
+    """Können Menge und Preis zu einer Tankung gehören? Nur mit ausdrücklicher Literangabe („l“ an der Menge oder
+    „€/l“ am Preis) – und ein Faktor 1 (x × 1,000 = x) beweist nichts, außer „l“ und „€/l“ stehen beide dabei."""
+    beide = menge["liter_e"] and p["preis_je_l"]
+    eine = menge["liter_e"] or p["preis_je_l"]
+    return bool(beide or (eine and not (_eins(p) or _eins(menge))))
+
+
 def _dreiklang(zahlen: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]] | None:
     """Bester Dreiklang Liter × Preis = Betrag oder None."""
     liter = [z for z in zahlen if _ist_liter(z)]
@@ -145,7 +179,7 @@ def _dreiklang(zahlen: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, 
     beste: tuple[tuple[float, ...], tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] | None = None
     for p in preise:
         for menge in liter:
-            if menge is p:
+            if menge is p or not _tankung_moeglich(menge, p):
                 continue
             soll = menge["wert"] * p["wert"]
             for b in betraege:
@@ -172,9 +206,13 @@ def _dreiklang(zahlen: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, 
 def _einzeln(zahlen: list[dict[str, Any]]) -> dict[str, Any]:
     """Werte nur über ihre Kennzeichen (ohne aufgehenden Dreiklang) – und was davon berechnet ist."""
     menge = next((z for z in zahlen if _ist_liter(z) and z["liter_m"] and not z["preis_m"] and z["art"] >= 0), None)
-    preis = next((z for z in zahlen if _ist_preis(z) and z["preis_m"] and z["art"] >= 0), None)
+
+    def literpreis(z: dict[str, Any]) -> bool:  # ein Faktor 1,000 ohne „€/l“ ist kein Literpreis
+        return _ist_preis(z) and z["art"] >= 0 and (z["preis_je_l"] or not _eins(z))
+
+    preis = next((z for z in zahlen if literpreis(z) and z["preis_m"]), None)
     if preis is None:
-        preis = next((z for z in zahlen if _ist_preis(z) and z["dez"] == 3 and z is not menge and z["art"] >= 0), None)
+        preis = next((z for z in zahlen if literpreis(z) and z["dez"] == 3 and z is not menge), None)
     betrag = next((z for z in zahlen if _ist_betrag(z) and z["betrag_m"] and z is not menge), None)
     liter = menge["wert"] if menge else None
     preis_l = preis["wert"] if preis else None
@@ -189,16 +227,16 @@ def _einzeln(zahlen: list[dict[str, Any]]) -> dict[str, Any]:
         if preis and preis["dez"] == 3:
             betrag_w = round(liter * preis_l, 2)
             berechnet.append("betrag")
-        elif 0.8 <= betrag_w / liter <= 3.5:
+        elif 0.8 <= betrag_w / liter <= 3.5 and abs(betrag_w - liter) > 0.005:
             preis_l = round(betrag_w / liter, 3)
             berechnet.append("preis_l")
     elif liter and preis_l and betrag_w is None:
         betrag_w = round(liter * preis_l, 2)
         berechnet.append("betrag")
-    elif liter and betrag_w and preis_l is None and 0.8 <= betrag_w / liter <= 3.5:
-        preis_l = round(betrag_w / liter, 3)
+    elif liter and betrag_w and preis_l is None and 0.8 <= betrag_w / liter <= 3.5 and abs(betrag_w - liter) > 0.005:
+        preis_l = round(betrag_w / liter, 3)  # Liter = Betrag hieße 1,000 €/l – dieselbe Zahl zweimal, kein Preis
         berechnet.append("preis_l")
-    elif preis_l and betrag_w and liter is None and 0.5 <= betrag_w / preis_l <= 150:
+    elif preis_l and betrag_w and liter is None and LITER_MIN <= betrag_w / preis_l <= 150:
         liter = round(betrag_w / preis_l, 2)
         berechnet.append("liter")
     if preis_l is None:
