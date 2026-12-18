@@ -16,7 +16,8 @@ Ablauf
   20 min liest das Fahrtenbuch die Dokumente der letzten 3 Tage (beim allerersten Mal 14). Geht Liter × Preis = Betrag
   auf, ist es ein Tankbeleg: Gibt es dazu eine Tankung (±1 Tag, gleiche Liter) ohne Beleg, wird er angehängt (Werte
   bleiben), sonst wird er als Tankung vorgeschlagen. Eigene Uploads („Tankbeleg …“) und geprüfte Dokumente zählen
-  nicht noch einmal.
+  nicht noch einmal. Ein Beleg, der älter als 60 Tage ist, wird nur noch an eine passende Tankung gehängt, nicht mehr
+  als neue Tankung vorgeschlagen (ab 1.13.2 – z. B. alte Quittungen aus dem Altbestand, die peBs Assistent schickt).
 - Vorschläge im Tab „Tanken“: Belege ohne Tankung – aus Paperless und eigene Uploads, deren Tankung nicht gespeichert
   wurde (ab 10 min, z. B. weil die App die Maske geschlossen hat). Verworfen, abgenommen oder mit der Tankung gelöscht
   werden sie gelöscht, sonst nach 60 Tagen. In Paperless bleiben sie.
@@ -58,6 +59,7 @@ from .const import (
     TANKBELEG_SUCHE_TAGE,
     TANKBELEG_SUCHE_TAGE_ERST,
     TANKBELEG_UPLOAD_VORSCHLAG_MIN,
+    TANKBELEG_ALTER_TAGE,
     TANKBELEG_URL,
     TANKBELEG_VORSCHLAG_TAGE,
     TANKBELEGE_DATEI,
@@ -454,6 +456,14 @@ class Tankbelege:
                     if not probelauf:
                         self._geprueft(pid)
                     continue
+                if t is None and _zu_alt(datum, jetzt.date()):
+                    # alter Beleg ohne passende Tankung (z. B. aus dem Altbestand): keine neue Tankung vorschlagen
+                    eintrag["aktion"] = (
+                        f"älter als {TANKBELEG_ALTER_TAGE} Tage ({logik._datum_de(datum)}) – nicht als Tankung vorgeschlagen"
+                    )
+                    if not probelauf:
+                        self._geprueft(pid)
+                    continue
                 if probelauf:
                     eintrag["aktion"] = (
                         f"an die Tankung vom {logik._datum_de(t.get('datum'))} hängen" if t else "als Tankung vorschlagen"
@@ -813,6 +823,15 @@ class Tankbelege:
             "suche": suche,
             "belege": aus,
         }
+
+
+def _zu_alt(datum: str, heute: datetime.date) -> bool:
+    """Liegt das Datum des Belegs mehr als TANKBELEG_ALTER_TAGE zurück? (Unlesbares Datum: nein.)"""
+    try:
+        tag = datetime.date.fromisoformat(str(datum)[:10])
+    except ValueError:
+        return False
+    return (heute - tag).days > TANKBELEG_ALTER_TAGE
 
 
 # ---------------------------------------------------------------- HTTP-Schnittstelle für die Karte

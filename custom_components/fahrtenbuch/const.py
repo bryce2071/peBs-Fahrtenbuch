@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "fahrtenbuch"
 NAME = "Fahrtenbuch"
-VERSION = "1.13.1"
+VERSION = "1.13.2"
 REPO = "https://github.com/bryce2071/peBs-Fahrtenbuch"
 
 # Daten: <config>/fahrtenbuch/ (dieselben Dateien wie in der früheren Pyscript-Fassung)
@@ -30,6 +30,9 @@ TANKBELEG_SUCHE_MIN = 20  # danach so oft
 TANKBELEG_SUCHE_TAGE_ERST = 14  # allererste Suche: so viele Tage zurück, danach 3
 TANKBELEG_SUCHE_TAGE = 3
 TANKBELEG_VORSCHLAG_TAGE = 60  # so lange bleibt ein Beleg ohne Tankung als Vorschlag
+# Ältere Belege (Datum laut Beleg bzw. Paperless) werden nur noch an eine passende Tankung gehängt, nicht mehr als neue
+# Tankung vorgeschlagen – z. B. alte Tankquittungen, die peBs Assistent beim Durchsehen des Altbestands schickt (1.13.2)
+TANKBELEG_ALTER_TAGE = 60
 TANKBELEG_UPLOAD_VORSCHLAG_MIN = 10  # hochgeladener Beleg ohne gespeicherte Tankung: ab dann Vorschlag
 TANKBELEG_GEPRUEFT_MAX = 500  # so viele geprüfte Paperless-Dokumente merken
 

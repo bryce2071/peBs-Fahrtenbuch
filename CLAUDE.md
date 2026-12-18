@@ -19,7 +19,10 @@
 - Die Karte springt mit `window.pebsAssistent.oeffnen` in den Assistenten („+ Tanken“, „Beleg hochladen“, Hinweise im
   Tab Tanken); ohne den Assistenten bleibt alles in der eigenen Karte (Maske, Listen, ✕ zum Verwerfen).
 - `tankbelege_suchen` mit `paperless_id` und `erzwingen` nutzt der Assistent für Belege, die laut Upload bzw.
-  Auswertung Tankbelege sind, aber nicht sicher lesbar.
+  Auswertung Tankbelege sind, aber nicht sicher lesbar. Mit `paperless_id` allein fragt er ab peBs Assistent 1.57.2
+  bestätigte Tankbelege ab, die nicht in den letzten 3 Tagen nach Paperless kamen (z. B. Altbestand), mit `probelauf`
+  sieht er nur nach (1.57.1). Die Texte in `ergebnis[].aktion` liest dort `logik.fahrtenbuch_aktion` – neue oder
+  geänderte Texte (ab 1.13.2 „älter als 60 Tage (TT.MM.JJJJ) – nicht als Tankung vorgeschlagen“) dort mitziehen.
 - Öffentliches Repo: keine echten Beträge, Tankstellen, Konten oder Buchungstexte in Tests und Commits.
 
 ## Position halten (gemeinsamer Baustein)

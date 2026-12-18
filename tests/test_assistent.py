@@ -265,6 +265,32 @@ async def test_unleserlichen_beleg_erzwingen(hass: ha_attrappe.FakeHass) -> None
     assert BONS  # Beispiele aus test_tankbelege
 
 
+async def test_alter_beleg_wird_nicht_vorgeschlagen_nur_angehaengt(hass: ha_attrappe.FakeHass) -> None:
+    """1.13.2: Ein Beleg, der älter als 60 Tage ist (z. B. aus dem Altbestand des peBs Assistent), wird keine neue
+    Tankung – auch nicht erzwungen. Passt er zu einer Tankung ohne Beleg, hängt er trotzdem dort."""
+    kern = await starten(hass, paperless=True)
+    tb = kern.tankbelege
+    alt = dok(800, "Tankquittung", E_BELEG.replace("21.11.26", "07.02.25").replace("21.11.2026", "07.02.2025"),
+              created="2025-02-07")
+    ha_attrappe.SITZUNG.antworten.append((200, json.dumps(alt)))
+    erg = await dienst(hass, "tankbelege_suchen", paperless_id=800, erzwingen=True)
+    assert erg["ok"] is True
+    assert erg["ergebnis"][0]["aktion"] == "älter als 60 Tage (07.02.2025) – nicht als Tankung vorgeschlagen"
+    assert tb.vorschlaege() == [] and 800 in tb.suche["geprueft"]
+    # mit passender Tankung ohne Beleg (gleiche Liter, gleicher Tag) wird er angehängt
+    await dienst(hass, "tanken", datum="2025-02-07", km=40000, liter=38.26, preis_l=1.699, betrag=64.23)
+    ha_attrappe.SITZUNG.antworten.extend([(200, json.dumps(alt)), (200, PDF, {"Content-Type": "application/pdf"})])
+    erg = await dienst(hass, "tankbelege_suchen", paperless_id=800, erzwingen=True)
+    assert erg["ergebnis"][0]["aktion"] == "an die Tankung vom 07.02.2025 gehängt"
+    assert tb.vorschlaege() == []
+    # ein Beleg der letzten 60 Tage wird wie bisher vorgeschlagen
+    ha_attrappe.SITZUNG.antworten.extend(
+        [(200, json.dumps(dok(801, "Tankquittung", E_BELEG))), (200, PDF, {"Content-Type": "application/pdf"})]
+    )
+    erg = await dienst(hass, "tankbelege_suchen", paperless_id=801)
+    assert erg["ergebnis"][0]["aktion"] == "als Tankung vorgeschlagen"
+
+
 # ---------------------------------------------------------------- Regeln „kein Tankbeleg“
 
 

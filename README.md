@@ -38,7 +38,9 @@ invoices in Gmail. German user interface.*
   speichern. Auch ein hochgeladener Beleg, dessen Tankung nicht gespeichert wurde, erscheint dort. Vorschläge lassen
   sich verwerfen (in Paperless bleiben sie). Als Tankbeleg zählt ein Dokument nur, wenn Liter × €/l den Betrag ergibt
   und „l“ an der Menge oder „€/l“ am Preis steht (ab 1.13.1) – ein Faktor 1,000 in einer Lohnabrechnung, „kg x €/kg“
-  auf einem Kassenbon oder kWh beim Laden zählen nicht.
+  auf einem Kassenbon oder kWh beim Laden zählen nicht. Belege, die älter als 60 Tage sind (z. B. aus dem Altbestand,
+  den peBs Assistent durchsieht), hängt es nur an eine passende Tankung; eine neue Tankung schlägt es dafür nicht vor
+  (ab 1.13.2).
 - **Abgleich mit dem Konto (optional):** Ist die Integration [peBs Kontoauszüge](https://github.com/bryce2071/peBs-kontoauszuege)
   installiert, zeigt der Tab „Tanken“ die Tankzahlungen der letzten 60 Tage, zu denen keine Tankung passt (Betrag auf
   5 Cent, Datum ±3 Tage; jede Tankung deckt eine Zahlung) – antippen öffnet die Maske mit Datum, Betrag und
