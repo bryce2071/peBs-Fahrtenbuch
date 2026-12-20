@@ -257,6 +257,9 @@ class Entscheidungen:
             "betrag": betrag,
             "hinweis": hinweis,
             "paperless_id": v.get("paperless_id"),
+            # peBs-Verbund (ab 1.15.0): Bezüge für „Dazu in anderen Integrationen“ im peBs Assistenten
+            "bezuege": ([f"paperless:{v['paperless_id']}"] if v.get("paperless_id") else [])
+            + ([f"buchung:{zahlung['id']}"] if zahlung is not None and zahlung.get("id") else []),
             # Datei zum Ansehen (angemeldet, signieren), Vorschaubild nur bei Fotos
             "datei": f"{TANKBELEG_URL}/{v['id']}",
             "bild": f"{TANKBELEG_URL}/{v['id']}" if str(v.get("typ") or "").startswith("image/") else "",
@@ -317,6 +320,7 @@ class Entscheidungen:
             "titel": str(b.get("gegenpartei") or "Tankstelle"),
             "unter": str(b.get("konto") or "") + (f" · per Regel {self._regel_text(regel)}" if regel else ""),
             "betrag": konto.betrag_von(b),
+            "bezuege": [f"buchung:{b['id']}"],  # peBs-Verbund (ab 1.15.0): Buchung aus peBs Kontoauszüge
         }
         if verworfen:
             eintrag["aktionen"] = [{"key": "wiederherstellen", "name": "Wiederherstellen", "icon": "mdi:undo"}]

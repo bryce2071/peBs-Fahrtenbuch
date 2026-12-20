@@ -27,7 +27,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.14.0";
+const FBK_VERSION = "1.15.0";
 const FBK_HERKUNFT = "peBs Fahrtenbuch";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -426,6 +426,7 @@ export function hilfeAllgemeinHtml(m) {
     `<b>Markieren und kopieren:</b> Texte und Zahlen lange antippen (Handy, Tablet) oder mit der Maus ziehen bzw. doppelt klicken – dann wie gewohnt kopieren. Solange etwas markiert ist, aktualisiert sich die Karte nicht, damit die Markierung bleibt; danach holt sie es nach. In Diagrammen zeigt ein Tipp auf einen Balken, Punkt oder ein Stück die Werte in einem Zettel: Er bleibt stehen, bis du daneben tippst, lässt sich markieren und hat „Kopieren“ für alles.`,
     `<b>Weitergeben und fragen:</b> Unter dem Vergleich ${e} ↔ ${v} (Monat und gesamt), „Woher kam der Strom?“, „Nach Monaten“ und den Summen stehen <b>Kopieren</b>, <b>Teilen</b>, <b>Als Aufgabe</b> und <b>Claude fragen</b>. Kopiert und geteilt wird, was dort zu sehen ist; Teilen schickt es an eine App (in der Android-App von Home Assistant „Teilen mit …“, dort „Nur einmal“ wählen), Als Aufgabe öffnet das Formular von peBs Familienaufgaben vorausgefüllt (Tag #Auto), Claude fragen schickt die Frage samt Text an den peBs Assistenten – die Antwort steht darunter. Unter der letzten Antwort von Claude steht <b>Antworten</b> (neu in 1.14): Das Feld öffnet sich genau dort, und Claude sieht beim Antworten seine Antwort davor.`,
     `<b>✕ zum Leeren:</b> Steht in einem Such- oder Eingabefeld etwas, zeigt es rechts ein ✕ – in Suchfeldern immer, in den anderen Feldern, während du darin schreibst (am Rechner auch beim Darüberfahren). Ein Tipp darauf leert das Feld; ein Suchfeld leert sich, ohne dass die Tastatur aufgeht. Strg+Z holt den Text gleich danach zurück. Datum und Uhrzeit haben kein ✕.`,
+    `<b>Dazu in anderen Integrationen (peBs-Verbund, neu in 1.15):</b> Im peBs Assistenten steht unter jedem offenen Tankbeleg und jeder Tankzahlung („Zu entscheiden“) eingeklappt eine Zeile „Dazu in anderen Integrationen“ – antippen zeigt, was die anderen peBs-Integrationen dazu wissen: die Buchung aus peBs Kontoauszüge mit Verwendungszweck, einen Kassenzettel aus peBs Einkäufe zur selben Zahlung (dann ist es eher kein Tankbeleg), das Dokument im Assistenten. Umgekehrt steht unter dem Beleg-Dokument im Assistenten und unter der Tankbuchung die Tankung von hier. Das Fahrtenbuch liest dafür nur, es ändert nichts.`,
     `<b>Ansicht bleibt stehen (neu in 1.13):</b> Was du antippst, bleibt an seiner Stelle auf dem Bildschirm – auch wenn die Karte neu zeichnet oder kurz lädt. Verschwindet es (etwa weil es erledigt ist), rückt das Nächste an seinen Platz. Aufgeklapptes rollt nur so weit ins Bild, dass sein Anfang zu sehen ist – nie mehr von selbst ganz nach oben. Sobald du selbst rollst, hält die Karte nichts mehr fest.`,
   ]);
 }

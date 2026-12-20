@@ -35,3 +35,14 @@
 - Von selbst rollt die Karte nur über `PebsPosition.zeigen(el)`: nur so weit, dass der Anfang zu sehen ist
   (`{ ganz: true }`: das ganze Element, wenn es passt) – kein `scrollIntoView` mit `block: "start"`/`"center"`, nie von
   selbst ganz nach oben. `{ oben: true }` nur für Sprünge aus einer anderen Karte (Link mit Parameter).
+
+## peBs-Verbund (ab 1.15.0)
+
+- Zentrale im peBs Assistenten (ab 1.69.0, Beschreibung dort in `docs/verbund.md`). `verbund.py` (ohne HA): Dienst
+  `verbund_suchen` (nur Antwort) findet Tankungen zu `paperless:<Kennung>` (über den Tankbeleg der Tankung; Tankbelege
+  noch ohne Tankung als `tankbeleg`) und zu `buchung:<Kennung>` (Abbuchung aus peBs Kontoauszüge, dieselbe Regel wie
+  `konto.zuordnen` – `konto.tankungen_zu_buchungen`; nur mit den zuletzt geholten Tankzahlungen `Entscheidungen._bank`,
+  es wird nichts neu geholt). Keine eigenen Einträge im Verbund (kein `verbund_eintraege`).
+- „Zu entscheiden“ (`assistent.py`): Einträge tragen `bezuege` (Tankbeleg: `paperless:`, dazu `buchung:` der passenden
+  Abbuchung; Tankzahlung: `buchung:`) – der peBs Assistent (ab 1.73.0) zeigt darunter „Dazu in anderen
+  Integrationen“. Erklärt in „Wichtig zu wissen“ der Karte. Test: `tests/test_verbund.py`.

@@ -500,6 +500,16 @@
           "description": "Confirm the odometer question and save anyway."
         }
       }
+    },
+    "verbund_suchen": {
+      "name": "Network: find refuels",
+      "description": "For the hub in peBs Assistent (peBs network): refuels and fuel receipts for a Paperless document – read only.",
+      "fields": {
+        "bezuege": {
+          "name": "References",
+          "description": "List like [\"paperless:123\"]."
+        }
+      }
     }
   }
 }

@@ -32,7 +32,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event, async_track_time_change
 from homeassistant.helpers.start import async_at_started
 
-from . import logik, speicher, tankbelege
+from . import logik, speicher, tankbelege, verbund
 from .const import (
     ADRESSEN_NACHHOLEN_MAX,
     AGENT,
@@ -741,6 +741,12 @@ class FahrtenbuchKern:
     async def async_dienst(self, name: str, daten: dict[str, Any]) -> dict[str, Any]:
         if name == "status":
             return self._status()
+        if name == "verbund_suchen":  # peBs-Verbund (ab 1.15.0), nur lesen
+            belege = getattr(self.tankbelege, "belege", None) or {}
+            bank = getattr(self.entscheidungen, "_bank", None) or {}  # zuletzt geholte Tankzahlungen, nichts neu
+            return {"ok": True, "name": verbund.NAME, "karte": verbund.KARTE,
+                    "treffer": verbund.suchen(list(logik._DB.get("tankungen") or []), dict(belege),
+                                              daten.get("bezuege"), list(bank.get("buchungen") or []))}
         if name.startswith("ladebelege_"):
             if self.belege is None:
                 return antwort_fehler(

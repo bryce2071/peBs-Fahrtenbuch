@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "fahrtenbuch"
 NAME = "Fahrtenbuch"
-VERSION = "1.14.0"
+VERSION = "1.15.0"
 REPO = "https://github.com/bryce2071/peBs-Fahrtenbuch"
 
 # Daten: <config>/fahrtenbuch/ (dieselben Dateien wie in der früheren Pyscript-Fassung)
@@ -134,8 +134,9 @@ DIENSTE = (
     "tankbelege_verwerfen",
     "assistent_offen",
     "assistent_entscheiden",
+    "verbund_suchen",
 )
-NUR_ANTWORT = ("status", "ladebelege_erkunden", "tankbelege_erkunden", "assistent_offen")
+NUR_ANTWORT = ("status", "ladebelege_erkunden", "tankbelege_erkunden", "assistent_offen", "verbund_suchen")
 
 # Frühere Pyscript-Fassung (pyscript/fahrtenbuch.py, pyscript/ladebelege.py): solange sie läuft, wartet die Integration
 PYSCRIPT_DIENSTE = (("pyscript", "fahrtenbuch_liste"), ("pyscript", "ladebelege_suchen"))

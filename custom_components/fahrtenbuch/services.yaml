@@ -292,3 +292,11 @@ assistent_entscheiden:
     trotzdem:
       selector:
         boolean:
+
+verbund_suchen:
+  fields:
+    bezuege:
+      required: true
+      example: '["paperless:123"]'
+      selector:
+        object:

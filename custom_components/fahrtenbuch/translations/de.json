@@ -500,6 +500,16 @@
           "description": "Rückfrage zum km-Stand bestätigen und trotzdem speichern."
         }
       }
+    },
+    "verbund_suchen": {
+      "name": "Verbund: Tankungen suchen",
+      "description": "Für die Zentrale im peBs Assistenten (peBs-Verbund): Tankungen und Tankbelege zu einem Paperless-Dokument – liest nur.",
+      "fields": {
+        "bezuege": {
+          "name": "Bezüge",
+          "description": "Liste wie [\"paperless:123\"]."
+        }
+      }
     }
   }
 }

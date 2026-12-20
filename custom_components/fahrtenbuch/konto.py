@@ -207,6 +207,24 @@ def zuordnen(
             "eingetragen": len(mit_tankung)}
 
 
+def tankungen_zu_buchungen(buchungen: list[Any], tankungen: list[Any]) -> dict[str, str]:
+    """Abbuchung → Kennung der Tankung, die sie deckt (dieselbe Regel wie in ``zuordnen``) – für den peBs-Verbund."""
+    zahlungen, gesehen = [], set()
+    for b in buchungen or []:
+        if tankzahlung(b) and str(b["id"]) not in gesehen:
+            gesehen.add(str(b["id"]))
+            zahlungen.append(b)
+    partner, kennung = [], {}
+    for i, t in enumerate(tankungen or []):
+        if not isinstance(t, dict) or not t.get("id"):
+            continue
+        ttag, eur = tag(t.get("datum")), zahl(t.get("eur"))
+        if ttag is not None and eur is not None:
+            partner.append((f"t{i}", ttag, eur))
+            kennung[f"t{i}"] = str(t["id"])
+    return {bid: kennung[p] for bid, p in _paare(zahlungen, partner).items() if p in kennung}
+
+
 def letzter_km(tankungen: list[Any]) -> tuple[int, str] | None:
     """Höchster km-Stand des Verbrenners mit Tag – als Hilfe beim Eintragen."""
     beste: tuple[int, str] | None = None
