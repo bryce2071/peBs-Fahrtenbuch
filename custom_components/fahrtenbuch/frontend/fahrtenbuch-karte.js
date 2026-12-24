@@ -27,7 +27,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.15.0";
+const FBK_VERSION = "1.15.1";
 const FBK_HERKUNFT = "peBs Fahrtenbuch";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -1732,8 +1732,39 @@ class PebsPosition {
     wurzel.addEventListener("change", merken, true);
     wurzel.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") merken(ev); }, true);
     PebsPosition.global();
+    this.zeichnenAbfangen();
     this.beob = new MutationObserver(() => this.neu());
     this.beob.observe(wurzel, { childList: true, subtree: true });
+  }
+
+  // Zeichnet die Karte alles neu (wurzel.innerHTML = …), ist die neue ha-card einen Moment lang leer. Der Browser
+  // rollte dann ganz nach oben. Deshalb vorher die Höhe festhalten; neu() gibt sie wieder frei.
+  zeichnenAbfangen() {
+    const art = typeof ShadowRoot === "undefined" ? null : Object.getOwnPropertyDescriptor(ShadowRoot.prototype, "innerHTML")
+      || Object.getOwnPropertyDescriptor(window.Element?.prototype || {}, "innerHTML");
+    if (!art?.set || !(this.wurzel instanceof ShadowRoot)) return;
+    const p = this;
+    Object.defineProperty(this.wurzel, "innerHTML", {
+      configurable: true,
+      get() { return art.get.call(this); },
+      set(html) {
+        const host = this.host;
+        if (!p.min && host?.isConnected && host.style) {
+          const h = host.getBoundingClientRect().height;
+          if (h && PebsPosition.rollbar(host).scrollTop >= 1) {
+            p.min = { alt: host.style.minHeight };
+            host.style.minHeight = `${Math.round(h)}px`;
+          }
+        }
+        art.set.call(this, html);
+      },
+    });
+  }
+
+  // Die neue ha-card, solange sie ihren Inhalt noch nicht zeigt (Lit zeichnet erst im nächsten Schritt)
+  unfertig() {
+    const k = this.wurzel.querySelector("ha-card");
+    return k?.shadowRoot && !k.shadowRoot.querySelector("slot") ? k : null;
   }
 
   tippen(ev) {
@@ -1748,6 +1779,8 @@ class PebsPosition {
       const k = this.eintrag(el);
       if (k) kette.push(k);
     }
+    // Eindeutige Merkmale (data-…, id) zuerst: Klassen allein treffen nach dem Aufklappen leicht die nächste Zeile
+    kette.sort((a, b) => b.sel.includes("[") - a.sel.includes("["));
     const oben = this.obenFinden();
     if (oben) kette.push(oben); // zur Not: was oben im Bild ist
     if (!kette.length) return;
@@ -1795,11 +1828,21 @@ class PebsPosition {
   }
 
   // Nach dem Neuzeichnen (MutationObserver – noch vor dem nächsten Bild)
-  neu() {
+  neu(versuch = 0) {
     const jetzt = Date.now();
-    if (this.halt && jetzt > this.halt.ende) this.loslassen();
+    if (this.halt && jetzt > this.halt.ende) this.loslassen(false);
     const host = this.wurzel.host;
-    if (!host?.isConnected) return;
+    if (!host?.isConnected) {
+      this.mindestEnde();
+      return;
+    }
+    const karte = versuch < 5 ? this.unfertig() : null;
+    if (karte) { // erst messen, wenn die ha-card fertig ist – noch vor dem nächsten Bild, notfalls im nächsten
+      const weiter = () => this.neu(versuch + 1);
+      if (versuch < 4) Promise.resolve(karte.updateComplete).then(weiter, weiter);
+      else requestAnimationFrame(weiter);
+      return;
+    }
     PebsPosition.alle.add(this);
     this.anschliessen(); // ab jetzt merkt sich der Baustein beim Rollen, was oben im Bild ist
     if (jetzt < this.frei) {
@@ -1812,6 +1855,7 @@ class PebsPosition {
     } else if (this.oben && jetzt - this.bewegt > 400 && jetzt - this.gerollt > 200) {
       this.halten([this.oben], false); // nicht, während die Seite noch rollt (Schwung nach dem Wischen)
     }
+    if (!this.halt) this.mindestEnde();
     this.oben = this.obenFinden();
   }
 
@@ -1902,10 +1946,10 @@ class PebsPosition {
     }, Math.max(50, h.ende - Date.now() + 20));
   }
 
-  loslassen() {
+  loslassen(freigeben = true) {
     this.halt = null;
     clearTimeout(this.uhr);
-    this.mindestEnde();
+    if (freigeben) this.mindestEnde();
   }
 }
 PebsPosition.gebunden = new WeakMap();
