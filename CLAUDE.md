@@ -1,5 +1,41 @@
 # Hinweise für Claude
 
+## Überblick
+
+Domain `fahrtenbuch`, Karte `custom:fahrtenbuch-karte`, Daten in `<config>/fahrtenbuch/`.
+
+- E-Auto: Fahrten und Ladungen automatisch aus den Entitäten der Fahrzeug-Integration, dazu Wallbox und auf Wunsch evcc.
+- Verbrenner: Tankungen von Hand, Verbrauch nach der Volltank-Methode, Kostenvergleich mit dem E-Auto.
+- Tankbelege als Foto/PDF, Ablage und Texterkennung über Paperless-ngx; Ladepreise aus Laderechnungen im Postfach.
+- Tankzahlungen laut Konto ohne Eintrag: eintragen oder verwerfen (im peBs Assistenten).
+
+## Thema → Datei
+
+Zuerst hier nachsehen und nur die genannten Dateien öffnen. Pfade unter `custom_components/fahrtenbuch/`; „Karte“ =
+`frontend/fahrtenbuch-karte.js`. „Einstieg“ sind Klassen und Funktionen
+zum Suchen mit `grep`. Kommt eine Funktion dazu oder zieht sie um, Überblick und Tabelle mitpflegen.
+
+| Thema | Dateien | Einstieg |
+| --- | --- | --- |
+| Fahrten, Ladungen und Verbrauch erkennen und auswerten | `logik.py` | `_fahrt_beginn`, `_fahrt_ende`, `_laden_u_ende`, `_wallbox`, `_auswerten_n` |
+| Ablauf, Speichern, Dienste, Nachtragen aus dem Verlauf | `kern.py` | `FahrtenbuchKern`, `_erstimport`, `_nach_aenderung` |
+| Tankungen und ihre Auswertung | `logik.py` | `_tankungen_auswerten` |
+| Ladeorte und Preise je Ort | `logik.py` | `_ort_von`, `_ortpreis`, `_ort_anlegen` |
+| Tankbeleg hochladen, Paperless, Suche nach neuen Belegen | `tankbelege_ablauf.py` | `Tankbelege`, `hochladen`, `suchen`, `_passende_tankung` |
+| Werte aus dem Text eines Tankbelegs | `tankbelege.py` | `werte_lesen`, `_dreiklang`, `_rabatt` |
+| Laderechnungen aus dem Postfach | `belege.py`, `belege_ablauf.py` | `belege_holen`, `Ladebelege`, `_eintragen` |
+| Tankzahlungen laut Konto, Regeln | `konto.py` | `tankzahlung`, `zuordnen`, `regel_vorschlaege` |
+| „Zu entscheiden“ im peBs Assistenten | `assistent.py` | `Entscheidungen`, `offen`, `entscheiden` |
+| Bezüge für den peBs-Verbund | `verbund.py` | `suchen` |
+| Sensoren | `sensor.py` | `FahrtenbuchSensor`, `LadebelegeSensor` |
+| Dateien, Sicherung | `speicher.py` | `daten_schreiben`, `letzte_sicherung` |
+| Einrichtung und Optionen | `config_flow.py` | `async_step_wallbox`, `async_step_orte` |
+| Karte: Tankbeleg, Summen, Dialoge | Karte |  |
+
+Karte: Die Abschnitte stehen als Kommentar im Code (`grep -n -- "// ---"`), z. B. „Tankbeleg“, „Summen je Tag, Monat und Jahr“, „Dialoge“.
+
+Tests: `python -m pytest -q tests`.
+
 ## Versionsnummern und Releases
 
 - Jede Änderung an `custom_components/` bekommt eine neue Versionsnummer `x.y.z`: Fehlerbehebung → z, neue Funktion → y, große Umstellung → x.
