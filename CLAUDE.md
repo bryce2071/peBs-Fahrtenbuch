@@ -56,9 +56,9 @@ Tests: `python -m pytest -q tests`.
 
 ## Zusammenspiel mit peBs Assistent
 
-- Entscheidungen für den Assistenten: `assistent.py` (Dienste `assistent_offen`, `assistent_entscheiden`) und
-  `konto.py` (Abgleich der Tankzahlungen aus peBs Kontoauszüge, reine Logik). Ändern sich Felder oder Antworten, in
-  peBs Assistent (Karte, „Zu entscheiden“) und dessen README mitziehen.
+- Entscheidungen für den Assistenten (ab 1.7.0, gebaut am 7.12.2026): `assistent.py` (Dienste `assistent_offen`,
+  `assistent_entscheiden`) und `konto.py` (Abgleich der Tankzahlungen aus peBs Kontoauszüge, reine Logik). Ändern sich
+  Felder oder Antworten, in peBs Assistent (Karte, „Zu entscheiden“) und dessen README mitziehen.
 - Die Karte springt mit `window.pebsAssistent.oeffnen` in den Assistenten („+ Tanken“, „Beleg hochladen“, Hinweise im
   Tab Tanken); ohne den Assistenten bleibt alles in der eigenen Karte (Maske, Listen, ✕ zum Verwerfen).
 - `tankbelege_suchen` mit `paperless_id` und `erzwingen` nutzt der Assistent für Belege, die laut Upload bzw.
@@ -66,6 +66,15 @@ Tests: `python -m pytest -q tests`.
   bestätigte Tankbelege ab, die nicht in den letzten 3 Tagen nach Paperless kamen (z. B. Altbestand), mit `probelauf`
   sieht er nur nach (1.57.1). Die Texte in `ergebnis[].aktion` liest dort `logik.fahrtenbuch_aktion` – neue oder
   geänderte Texte (ab 1.13.2 „älter als 60 Tage (TT.MM.JJJJ) – nicht als Tankung vorgeschlagen“) dort mitziehen.
+- Regeln „kein Tankbeleg“ (ab 1.8.0, gebaut am 7.12.2026; Anlass: mehrere kleine Zahlungen an dieselbe Tankstelle –
+  Waschanlage, Shop): `konto.regel_vorschlaege` schlägt eine Regel vor, sobald ein Empfänger `REGEL_MIN_ANZAHL` offene
+  Zahlungen bis `KLEIN_BIS` € hat (Eintrag `art: "vorschlag"`, Kennung `regel:<Empfänger normiert>`; Aktionen `regel`
+  mit `wer`/`bis` und `regel_nein`); keine Regel reicht über `REGEL_MAX_BIS` €. Reihenfolge in `konto.zuordnen`: mit
+  Tankung → von Hand verworfen → zu einem Tankbeleg → per Regel verworfen (außer `ausnahmen`) → offen. Angelegte Regeln
+  stehen mit `art: "regel"` (Kennung `regel-ist:…`) unter `verworfen`; „Regel löschen“ holt ihre Zahlungen zurück,
+  „Wiederherstellen“ einer per Regel verworfenen Zahlung legt eine Ausnahme an, „Nein danke“ merkt den Empfänger in
+  `abgelehnt`. Gespeichert in `kontoabgleich.json` (`verworfen`, `regeln`, `ausnahmen`, `abgelehnt`; von Buchungen nur
+  Kennung und Prüfsumme). Felder der Einträge: README, „Entscheidungen im peBs Assistent“.
 - Öffentliches Repo: keine echten Beträge, Tankstellen, Konten oder Buchungstexte in Tests und Commits.
 
 ## Was als Tankbeleg zählt (ab 1.13.1 und 1.13.2)
