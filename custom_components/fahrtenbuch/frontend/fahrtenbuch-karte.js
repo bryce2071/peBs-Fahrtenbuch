@@ -27,7 +27,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.16.0";
+const FBK_VERSION = "1.17.0";
 const FBK_HERKUNFT = "peBs Fahrtenbuch";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -416,6 +416,7 @@ export function hilfeAllgemeinHtml(m) {
   const v = esc(NAMEN.v);
   const firma = NAMEN.firma ? esc(NAMEN.firma) : "";
   return hilfeHtml(m, "allgemein", "Wichtig zu wissen", [
+    "<b>Dubletten bei Tankbelegen</b> (neu in 1.17): Kommt ein Beleg zu einer Tankung, die schon einen hat, oder derselbe Beleg noch einmal, sortiert ihn das Fahrtenbuch von selbst aus (in Paperless bleibt er). Im peBs Assistenten steht dann oben unter „Zu tun“ nur eine Meldung mit „Zurückholen“. Passt ein Beleg nur zum Teil zu einer eingetragenen Tankung – gleicher Betrag, aber andere oder unlesbare Liter –, fragt der Assistent „Ist das doppelt?“ und zeigt beide direkt darunter.",
     "<b>Im peBs Assistenten korrigieren</b> (neu in 1.16): Dort steht unter jedem Dokument „Verarbeitet und weitergeleitet an“. „War kein Tankbeleg“ nimmt einen Vorschlag zurück bzw. den Beleg von der Tankung (die Tankung bleibt). Rückgängig geht an derselben Stelle.",
     `Fahrten und Ladungen beim ${e} erkennt Home Assistant selbst – aus der Fahrzeug-Integration, der Wallbox und evcc. Eine Fahrt ist alles zwischen zwei Mal „geparkt“, bei dem der km-Stand gestiegen ist. Tankungen beim ${v} trägst du selbst ein.`,
     `Die Kacheln oben vergleichen beide Autos je 100 km im gewählten Monat (mit ‹ › wechseln); antippen springt in den passenden Tab. „≈“ heißt geschätzt bzw. angenommen.`,

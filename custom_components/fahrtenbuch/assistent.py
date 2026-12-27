@@ -168,6 +168,8 @@ class Entscheidungen:
             "verworfen_anzahl": len(lage["verworfen"]),
             "regeln": len(self.regeln),
         }
+        if tb is not None and not nur_anzahl:  # ab 1.17.0: „war eine Dublette“ – nur Meldung, zählt nicht mit
+            aus["meldungen"] = tb.dubletten_meldungen()
         if nur_anzahl:
             return aus
         letzt = konto.letzter_km(logik._DB.get("tankungen") or [])
@@ -231,6 +233,27 @@ class Entscheidungen:
             {"key": "voll", "name": "Vollgetankt", "typ": "ja_nein", "wert": True},
         ]
 
+    def _paar(self, v: dict[str, Any], t: dict[str, Any]) -> list[dict[str, Any]]:
+        """Beleg und schon eingetragene Tankung direkt unter der Frage (Feld paar, peBs Assistent ab 1.91.0)."""
+        w = v.get("werte") or {}
+
+        def angaben(liter: Any, betrag: Any, datum: Any) -> list[list[Any]]:
+            return [["Datum", logik._datum_de(str(datum or "")[:10]), False],
+                    ["Liter", f"{_z(liter, 2)} l" if konto.zahl(liter) else "nicht lesbar",
+                     not self._gleich(w.get("liter"), t.get("liter"))],
+                    ["Betrag", _eur(betrag) if konto.zahl(betrag) else "nicht lesbar",
+                     not self._gleich(w.get("betrag"), t.get("eur"))]]
+
+        neu: dict[str, Any] = {"titel": "Neuer Beleg", "text": str(w.get("tankstelle") or ""),
+                               "angaben": angaben(w.get("liter"), w.get("betrag"), w.get("datum") or v.get("datum")),
+                               "datei": f"{TANKBELEG_URL}/{v['id']}", "paperless_id": v.get("paperless_id")}
+        alt: dict[str, Any] = {"titel": "Schon eingetragen – bleibt", "text": f"{logik._tsd(t.get('km') or 0)} km",
+                               "angaben": angaben(t.get("liter"), t.get("eur"), t.get("datum"))}
+        beleg = self.kern.tankbelege.belege.get(str(t.get("beleg") or ""))
+        if beleg is not None:
+            alt.update(datei=f"{TANKBELEG_URL}/{t['beleg']}", paperless_id=beleg.get("paperless_id"))
+        return [neu, alt]
+
     def _beleg_eintrag(self, v: dict[str, Any], zahlung: dict[str, Any] | None,
                        letzt: tuple[int, str] | None) -> dict[str, Any]:
         w = v.get("werte") or {}
@@ -249,10 +272,17 @@ class Entscheidungen:
                        f"{' (' + str(zahlung.get('konto')) + ')' if zahlung.get('konto') else ''}.")
         elif v.get("quelle") != "paperless":
             hinweis = "Im Fahrtenbuch hochgeladen, Tankung noch nicht gespeichert."
+        tb = self.kern.tankbelege
+        gleich = tb.aehnliche_tankung(v) if tb is not None else None  # ab 1.17.0
+        if gleich is not None:
+            hinweis = (f"Am {logik._datum_de(gleich.get('datum'))} steht schon eine ähnliche Tankung im Fahrtenbuch. „Ja“ "
+                       + ("nimmt diesen Beleg heraus, die Tankung hat schon einen." if gleich.get("beleg") else
+                          "hängt diesen Beleg an die Tankung.") + (f" {hinweis}" if hinweis else ""))
         return {
             "id": str(v["id"]),
             "datum": str(v.get("datum") or ""),
-            "titel": str(w.get("tankstelle") or "Tankbeleg"),
+            "titel": ("Ist das doppelt? " if gleich else "") + str(w.get("tankstelle") or "Tankbeleg"),
+            **({"paar": self._paar(v, gleich)} if gleich is not None else {}),
             "unter": unter,
             "betrag": betrag,
             "hinweis": hinweis,
@@ -265,8 +295,9 @@ class Entscheidungen:
             "bild": f"{TANKBELEG_URL}/{v['id']}" if str(v.get("typ") or "").startswith("image/") else "",
             "felder": self._felder(self._km_feld(letzt), konto.zahl(w.get("liter")), betrag, str(v.get("datum") or "")),
             "aktionen": [
-                {"key": "eintragen", "name": "Als Tankung eintragen", "icon": "mdi:gas-station", "formular": True,
-                 "haupt": True},
+                *([{"key": "ja", "name": "Ja, dieselbe Tankung", "icon": "mdi:check", "haupt": True}] if gleich else []),
+                {"key": "eintragen", "name": "Nein, als eigene Tankung eintragen" if gleich else "Als Tankung eintragen",
+                 "icon": "mdi:gas-station", "formular": True, "haupt": not gleich},
                 {"key": "verwerfen", "name": "Verwerfen", "icon": "mdi:close-circle-outline",
                  "frage": "Beleg verwerfen? In Paperless bleibt er, im Fahrtenbuch wird er nicht mehr vorgeschlagen."},
             ],
@@ -346,6 +377,8 @@ class Entscheidungen:
         trotzdem = logik._ja(d.get("trotzdem", False))
         if not eid:
             return {"ok": False, "fehler": "Welcher Eintrag? (id fehlt)"}
+        if gruppe == "meldung" and self.kern.tankbelege is not None:  # ab 1.17.0
+            return await self.kern.tankbelege.dublette_antwort(eid, aktion)
         if gruppe == GRUPPE_BELEGE:
             return await self._beleg(eid, aktion, werte, trotzdem)
         if gruppe == GRUPPE_ZAHLUNGEN:
@@ -366,6 +399,17 @@ class Entscheidungen:
                 await self._speichern()
             return {"ok": True, "text": "Beleg verworfen – in Paperless bleibt er."
                                         + (" Die passende Abbuchung ist mit verworfen." if zahlung else "")}
+        if aktion == "ja":  # ab 1.17.0: „Ist das doppelt?“ – dieselbe Tankung
+            t = tb.aehnliche_tankung(v)
+            if t is None:
+                return {"ok": False, "fehler": "Die ähnliche Tankung gibt es nicht mehr."}
+            if t.get("beleg"):
+                await tb.verwerfen([bid])
+                return {"ok": True, "text": "War doppelt – der Beleg ist heraus, die Tankung bleibt, wie sie ist."}
+            t["beleg"] = bid
+            await self.kern._nach_aenderung()
+            tb._melden()
+            return {"ok": True, "text": f"Beleg an die Tankung vom {logik._datum_de(t.get('datum'))} gehängt."}
         if aktion != "eintragen":
             return {"ok": False, "fehler": f"Unbekannte Aktion „{aktion}“."}
         w = v.get("werte") or {}

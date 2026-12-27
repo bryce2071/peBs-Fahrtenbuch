@@ -103,5 +103,9 @@ Tests: `python -m pytest -q tests`.
 - Dokumente (Paperless, Synology Drive) prüft und löscht nur peBs Assistent; hier geht es um die eigenen Einträge.
   Vorbild: Repo peBs-Assistent, `dubletten_logik.py`, `dubletten.py`, in der Karte `_dublettenHtml` und
   `_dubletteFrageHtml` (dort in der CLAUDE.md: „Dubletten ab“).
-- Diese Regel ist hier nur festgehalten. Was es in dieser Integration schon gegen Doppeltes gibt, steht oben; bei der
-  nächsten passenden Änderung angleichen. Verlangt eine Regel oben ausdrücklich ein OK vor dem Löschen, vorher fragen.
+- Umgesetzt ab 1.17.0 für Tankbelege (`tankbelege_ablauf.py`, Abschnitt „Dubletten“): Beleg zu einer Tankung, die schon
+  einen hat (`suchen`), oder mit gleichem Tag, Litern und Betrag (`_doppelt`, `_aufraeumen`) → weg und Meldung
+  (`suche["dubletten"]`, `dubletten_meldungen`, `dublette_antwort`); Zurückgeholtes steht in `suche["nicht_doppelt"]`.
+  Nur Betrag oder nur Liter gleich (`aehnliche_tankung`) → Frage mit Feld `paar` (`assistent._paar`, Aktion „ja“).
+  Fahrten und Ladungen prüft `logik._ist_doppelt` schon beim Eintragen. Vertrag: `docs/verbund.md` im Repo
+  peBs-Assistent, „Dubletten“.

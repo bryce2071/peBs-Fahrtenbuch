@@ -382,3 +382,42 @@ async def test_regel_vorschlagen_anlegen_ausnahme_loeschen(hass: ha_attrappe.Fak
                      aktion="regel_loeschen")
     assert r["ok"] is False
 
+
+
+async def test_dublette_melden_und_zurueckholen(hass: ha_attrappe.FakeHass) -> None:
+    """1.17.0: zweiter Beleg zu einer Tankung mit Beleg – nur eine Meldung; zurückgeholt wird er ein eigener Eintrag."""
+    kern = await starten(hass, paperless=True)
+    tb = kern.tankbelege
+    pdf = (200, PDF, {"Content-Type": "application/pdf"})
+    await dienst(hass, "tanken", datum="2026-11-21", km=49000, liter=38.26, preis_l=1.7, betrag=65.04)
+    ha_attrappe.SITZUNG.antworten.extend([dokumente(dok(500, "e-receipt", E_BELEG)), pdf])
+    assert (await tb.suchen())["angehaengt"] == 1
+    ha_attrappe.SITZUNG.antworten.append(dokumente(dok(600, "e-receipt", E_BELEG)))
+    await tb.suchen()
+    erg = await dienst(hass, "assistent_offen")
+    assert [m["id"] for m in erg["meldungen"]] == ["600"] and erg["anzahl"]["tankbelege"] == 0
+    assert "meldungen" not in await dienst(hass, "assistent_offen", nur_anzahl=True)
+    ha_attrappe.SITZUNG.antworten.extend([(200, json.dumps(dok(600, "e-receipt", E_BELEG))), pdf])
+    r = await dienst(hass, "assistent_entscheiden", gruppe="meldung", id="600", aktion="zurueck")
+    assert r["ok"] is True, r
+    erg = await dienst(hass, "assistent_offen")
+    assert erg["meldungen"] == [] and erg["anzahl"]["tankbelege"] == 1
+    assert "paar" not in erg["gruppen"][0]["eintraege"][0]
+
+
+async def test_aehnliche_tankung_wird_gefragt(hass: ha_attrappe.FakeHass) -> None:
+    """1.17.0: gleicher Betrag, andere Liter – „Ist das doppelt?“ mit beiden; „Ja“ hängt den Beleg an."""
+    kern = await starten(hass, paperless=True)
+    tb = kern.tankbelege
+    await dienst(hass, "tanken", datum="2026-11-21", km=49000, liter=39.26, preis_l=1.636, betrag=64.23)
+    ha_attrappe.SITZUNG.antworten.extend([dokumente(dok(500, "e-receipt", E_BELEG)),
+                                          (200, PDF, {"Content-Type": "application/pdf"})])
+    assert (await tb.suchen())["vorgeschlagen"] == 1
+    (e,) = (await dienst(hass, "assistent_offen"))["gruppen"][0]["eintraege"]
+    assert e["titel"].startswith("Ist das doppelt?") and len(e["paar"]) == 2 and e["aktionen"][0]["key"] == "ja"
+    assert [a[0] for a in e["paar"][0]["angaben"] if a[2]] == ["Liter"]
+    r = await dienst(hass, "assistent_entscheiden", gruppe="tankbelege", id=e["id"], aktion="ja")
+    assert r["ok"] is True, r
+    (t,) = datei_lesen(hass)["tankungen"]
+    assert t["beleg"] == e["id"] and t["liter"] == 39.26
+    assert (await dienst(hass, "assistent_offen"))["anzahl"]["tankbelege"] == 0

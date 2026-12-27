@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "fahrtenbuch"
 NAME = "Fahrtenbuch"
-VERSION = "1.16.0"
+VERSION = "1.17.0"
 REPO = "https://github.com/bryce2071/peBs-Fahrtenbuch"
 
 # Daten: <config>/fahrtenbuch/ (dieselben Dateien wie in der früheren Pyscript-Fassung)
@@ -35,6 +35,7 @@ TANKBELEG_VORSCHLAG_TAGE = 60  # so lange bleibt ein Beleg ohne Tankung als Vors
 TANKBELEG_ALTER_TAGE = 60
 TANKBELEG_UPLOAD_VORSCHLAG_MIN = 10  # hochgeladener Beleg ohne gespeicherte Tankung: ab dann Vorschlag
 TANKBELEG_GEPRUEFT_MAX = 500  # so viele geprüfte Paperless-Dokumente merken
+TANKBELEG_DUBLETTEN_MAX = 30  # ab 1.17.0: gemerkte Meldungen „war eine Dublette“
 
 # Abgleich mit dem Konto (peBs Kontoauszüge) und Entscheidungen im peBs Assistent (assistent.py)
 KONTO_DOMAIN = "pebs_kontoauszuege"

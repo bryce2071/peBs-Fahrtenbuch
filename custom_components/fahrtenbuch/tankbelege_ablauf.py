@@ -52,6 +52,7 @@ from .const import (
     PAPERLESS_DOMAIN,
     PAPERLESS_SUCHE,
     PAPERLESS_WARTEN_S,
+    TANKBELEG_DUBLETTEN_MAX,
     TANKBELEG_GEPRUEFT_MAX,
     TANKBELEG_MAX_BYTES,
     TANKBELEG_SUCHE_MIN,
@@ -94,7 +95,8 @@ class Tankbelege:
         self._laeufe: set[str] = set()
         self._schreiben = asyncio.Lock()
         self._abmelden: list[Any] = []
-        self.suche: dict[str, Any] = {"seit": "", "geprueft": [], "abgelehnt": []}
+        self.suche: dict[str, Any] = {"seit": "", "geprueft": [], "abgelehnt": [], "nicht_doppelt": [],
+                                      "dubletten": []}
         self._such_sperre = asyncio.Lock()
         self._start_timer: Any = None
         self._neu_zuletzt: int | None = None
@@ -116,6 +118,10 @@ class Tankbelege:
             "seit": str(suche.get("seit") or ""),
             "geprueft": [n for n in suche.get("geprueft") or [] if isinstance(n, int)][-TANKBELEG_GEPRUEFT_MAX:],
             "abgelehnt": [n for n in suche.get("abgelehnt") or [] if isinstance(n, int)][-TANKBELEG_GEPRUEFT_MAX:],
+            # ab 1.17.0: von selbst aussortierte Dubletten (Meldungen für den peBs Assistenten) und Zurückgeholtes
+            "nicht_doppelt": [n for n in suche.get("nicht_doppelt") or [] if isinstance(n, int)][-TANKBELEG_GEPRUEFT_MAX:],
+            "dubletten": [m for m in suche.get("dubletten") or [] if isinstance(m, dict) and isinstance(m.get("pid"), int)
+                          ][-TANKBELEG_DUBLETTEN_MAX:],
         }
         self._abmelden.append(async_at_started(self.hass, self._gestartet))
 
@@ -264,13 +270,14 @@ class Tankbelege:
         """Belege, die an einer Tankung hängen."""
         return {str(t.get("beleg")) for t in logik._DB.get("tankungen") or [] if t.get("beleg")}
 
-    @staticmethod
-    def _merkmale(b: dict[str, Any]) -> set[tuple[Any, ...]]:
+    def _merkmale(self, b: dict[str, Any]) -> set[tuple[Any, ...]]:
         """Woran derselbe Beleg zu erkennen ist: Paperless-Dokument oder Datum, Liter und Betrag."""
         aus: set[tuple[Any, ...]] = set()
         if b.get("paperless_id"):
             aus.add(("p", b["paperless_id"]))
         w = b.get("werte") or {}
+        if tankbelege._dok_id(b.get("paperless_id")) in self.suche["nicht_doppelt"]:
+            return aus  # zurückgeholt: gilt nicht mehr wegen gleicher Werte als doppelt
         if w.get("liter") and w.get("betrag"):
             tag = str(w.get("datum") or b.get("datum") or "")
             aus.add(("w", tag, round(float(w["liter"]), 2), round(float(w["betrag"]), 2)))
@@ -310,6 +317,10 @@ class Tankbelege:
                 weg.append(bid)
         for bid in weg:
             b = self.belege.pop(bid)
+            if bid in doppelt and not b.get("verworfen"):
+                pid = tankbelege._dok_id(b.get("paperless_id"))
+                if pid is not None and all(tankbelege._dok_id(x.get("paperless_id")) != pid for x in self.belege.values()):
+                    self._dublette(pid, b.get("werte") or {}, str(b.get("datum") or ""), "derselbe Beleg ist schon da")
             await self.hass.async_add_executor_job(speicher.datei_loeschen, os.path.join(self._ordner(), b["datei"]))
         if weg:
             _LOGGER.debug("Tankbelege: %s nicht verwendete Belege gelöscht", len(weg))
@@ -359,6 +370,66 @@ class Tankbelege:
             self._neu_zuletzt = n
             if self.kern.status.get("bereit"):
                 self.kern._sensoren()
+
+    # ------------------------------------------------------------ Dubletten (ab 1.17.0)
+
+    def _dublette(self, pid: int, werte: dict[str, Any], datum: str, grund: str) -> None:
+        """Von selbst aussortierten Beleg merken – der peBs Assistent zeigt nur eine Meldung, keine Aufgabe."""
+        liste = self.suche["dubletten"]
+        if any(m["pid"] == pid for m in liste) or pid in self.suche["nicht_doppelt"]:
+            return
+        tag = str(werte.get("datum") or datum or "")[:10]
+        teile = [str(werte.get("tankstelle") or ""), f"{werte['betrag']:.2f} €".replace(".", ",") if werte.get("betrag")
+                 else "", grund]
+        liste.append({"pid": pid, "titel": f"Tankbeleg vom {logik._datum_de(tag)} war eine Dublette",
+                      "text": " · ".join(t for t in teile if t), "gesehen": False})
+        del liste[:-TANKBELEG_DUBLETTEN_MAX]
+
+    def dubletten_meldungen(self) -> list[dict[str, Any]]:
+        return [{"id": str(m["pid"]), "titel": m.get("titel") or "", "text": m.get("text") or "", "zurueck": True,
+                 "paperless_id": m["pid"]} for m in reversed(self.suche["dubletten"]) if not m.get("gesehen")]
+
+    async def dublette_antwort(self, kennung: str, aktion: str) -> dict[str, Any]:
+        """„OK“ bzw. „Doch keine – zurückholen“ an einer Meldung."""
+        m = next((x for x in self.suche["dubletten"] if str(x["pid"]) == kennung), None)
+        if m is None:
+            return {"ok": False, "fehler": "Diese Meldung gibt es nicht mehr."}
+        if aktion == "ok":
+            m["gesehen"] = True
+            await self._speichern()
+            return {"ok": True, "text": "Gesehen."}
+        if aktion != "zurueck":
+            return {"ok": False, "fehler": f"Unbekannte Aktion „{aktion}“."}
+        self.suche["nicht_doppelt"].append(m["pid"])
+        r = await self.suchen(paperless_id=m["pid"], erzwingen=True)
+        if not r.get("ok") or not r.get("vorgeschlagen"):
+            self.suche["nicht_doppelt"].remove(m["pid"])
+            return {"ok": False, "fehler": r.get("fehler") or (r.get("ergebnis") or [{}])[0].get("aktion")
+                    or "Zurückholen nicht möglich."}
+        self.suche["dubletten"].remove(m)
+        await self._speichern()
+        return {"ok": True, "text": "Zurückgeholt – der Beleg steht als eigene Tankung unter „Zu entscheiden“."}
+
+    def aehnliche_tankung(self, v: dict[str, Any]) -> dict[str, Any] | None:
+        """Eingetragene Tankung, zu der ein Beleg ohne Tankung vielleicht gehört: höchstens ein Tag daneben und gleicher
+        Betrag oder gleiche Liter – das jeweils andere weicht ab oder ist nicht lesbar. Dann fragt der Assistent."""
+        if tankbelege._dok_id(v.get("paperless_id")) in self.suche["nicht_doppelt"]:
+            return None
+        w = v.get("werte") or {}
+        betrag, liter = logik._zahl(w.get("betrag"), 0), logik._zahl(w.get("liter"), 0)
+        try:
+            tag = datetime.date.fromisoformat(str(w.get("datum") or v.get("datum") or "")[:10])
+        except ValueError:
+            return None
+        for t in logik._DB.get("tankungen") or []:
+            try:
+                abstand = abs((datetime.date.fromisoformat(str(t.get("datum"))[:10]) - tag).days)
+            except ValueError:
+                continue
+            if abstand <= 1 and ((betrag and abs(logik._zahl(t.get("eur"), 0) - betrag) < 0.011)
+                                 or (liter and abs(logik._zahl(t.get("liter"), 0) - liter) < 0.021)):
+                return t
+        return None
 
     def _geprueft(self, pid: Any) -> None:
         pid = tankbelege._dok_id(pid)
@@ -491,10 +562,12 @@ class Tankbelege:
                         self._geprueft(pid)
                     continue
                 datum = str(werte.get("datum") or str(d.get("created") or "")[:10] or jetzt.date().isoformat())
-                t = self._passende_tankung(datum, werte)
+                t = None if pid in self.suche["nicht_doppelt"] else self._passende_tankung(datum, werte)
                 if t is not None and t.get("beleg"):
                     eintrag["aktion"] = f"Tankung vom {logik._datum_de(t.get('datum'))} hat schon einen Beleg"
                     if not probelauf:
+                        if not _zu_alt(datum, jetzt.date()):
+                            self._dublette(pid, werte, datum, "die Tankung hat schon einen Beleg")
                         self._geprueft(pid)
                     continue
                 if t is None and _zu_alt(datum, jetzt.date()):

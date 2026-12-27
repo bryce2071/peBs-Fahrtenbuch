@@ -600,7 +600,7 @@ async def test_probelauf_aendert_nichts(hass: ha_attrappe.FakeHass) -> None:
     erg = await dienst(hass, "tankbelege_suchen", probelauf=True, tage=10)
     assert erg["probelauf"] is True and erg["tage"] == 10
     assert [e["aktion"] for e in erg["ergebnis"]] == ["an die Tankung vom 21.11.2026 hängen", "als Tankung vorschlagen"]
-    assert len(ha_attrappe.SITZUNG.aufrufe) == 1 and tb.suche == {"seit": "", "geprueft": [], "abgelehnt": []}
+    assert len(ha_attrappe.SITZUNG.aufrufe) == 1 and tb.suche == {"seit": "", "geprueft": [], "abgelehnt": [], "nicht_doppelt": [], "dubletten": []}
     assert tb.vorschlaege() == [] and "beleg" not in datei_lesen(hass)["tankungen"][0]
 
 
