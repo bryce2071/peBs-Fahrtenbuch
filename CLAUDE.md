@@ -21,8 +21,8 @@ zum Suchen mit `grep`. Kommt eine Funktion dazu oder zieht sie um, Überblick un
 | Ablauf, Speichern, Dienste, Nachtragen aus dem Verlauf | `kern.py` | `FahrtenbuchKern`, `_erstimport`, `_nach_aenderung` |
 | Tankungen und ihre Auswertung | `logik.py` | `_tankungen_auswerten` |
 | Ladeorte und Preise je Ort | `logik.py` | `_ort_von`, `_ortpreis`, `_ort_anlegen` |
-| Tankbeleg hochladen, Paperless, Suche nach neuen Belegen | `tankbelege_ablauf.py` | `Tankbelege`, `hochladen`, `suchen`, `_passende_tankung` |
-| Werte aus dem Text eines Tankbelegs | `tankbelege.py` | `werte_lesen`, `_dreiklang`, `_rabatt` |
+| Tankbeleg hochladen, Paperless, Suche nach neuen Belegen | `tankbelege_ablauf.py` | `Tankbelege`, `hochladen`, `suchen`, `_passende_tankung`, `_zu_alt` |
+| Werte aus dem Text eines Tankbelegs, was als Tankbeleg zählt | `tankbelege.py` | `werte_lesen`, `_dreiklang`, `_tankung_moeglich`, `_rabatt` |
 | Laderechnungen aus dem Postfach | `belege.py`, `belege_ablauf.py` | `belege_holen`, `Ladebelege`, `_eintragen` |
 | Tankzahlungen laut Konto, Regeln | `konto.py` | `tankzahlung`, `zuordnen`, `regel_vorschlaege` |
 | „Zu entscheiden“ im peBs Assistenten | `assistent.py` | `Entscheidungen`, `offen`, `entscheiden` |
@@ -60,6 +60,26 @@ Tests: `python -m pytest -q tests`.
   sieht er nur nach (1.57.1). Die Texte in `ergebnis[].aktion` liest dort `logik.fahrtenbuch_aktion` – neue oder
   geänderte Texte (ab 1.13.2 „älter als 60 Tage (TT.MM.JJJJ) – nicht als Tankung vorgeschlagen“) dort mitziehen.
 - Öffentliches Repo: keine echten Beträge, Tankstellen, Konten oder Buchungstexte in Tests und Commits.
+
+## Was als Tankbeleg zählt (ab 1.13.1 und 1.13.2)
+
+- Anlass (18.12.2026): Bis 1.13.0 galt jedes Dokument aus Paperless als Tankbeleg, in dem Liter × Preis = Betrag aufging.
+  Lohnabrechnungen (ein Faktor 1,000 und ein Betrag, der zweimal dasteht: x × 1,000 = x) und Kassenbons mit
+  „kg x €/kg“ wurden so als Tankung vorgeschlagen.
+- Ab 1.13.1 (`tankbelege.py`): Ein Dreiklang zählt nur mit ausdrücklicher Literangabe – „l“/„Liter“ an der Menge
+  (`liter_e`; „Menge“ davor reicht nicht) oder „€/l“, „Preis/Liter“, „je Liter“ am Preis (`preis_je_l`; „x“ allein
+  reicht nicht). Mit Faktor 1 (Preis 1,000 oder Menge 1,00) nur, wenn beides dasteht (`_tankung_moeglich`). Zahlen mit
+  anderer Einheit dahinter (kg, Stk, kWh, h …, `_ANDERE_EINHEIT`) sind keine Liter; unter `LITER_MIN` (1 Liter) keine
+  Tankung. `_einzeln` rechnet keinen Literpreis von genau 1,000 aus (Liter = Betrag). Erfundene Beispiele für alle
+  Fehlerkennungen stehen in `tests/test_tankbelege.py` (`BONS`, ab „Ab 1.13.1“) – die Regeln nicht lockern, ohne sie
+  laufen zu lassen.
+- Ab 1.13.2 (`tankbelege_ablauf.py`, `suchen`): Ein Beleg, dessen Datum (laut Beleg, sonst Paperless) mehr als
+  `TANKBELEG_ALTER_TAGE` (60) zurückliegt, wird nur an eine passende Tankung gehängt, nie als neue Tankung
+  vorgeschlagen – auch nicht mit `erzwingen` (`_zu_alt`; Antwort „älter als 60 Tage (TT.MM.JJJJ) – nicht als Tankung
+  vorgeschlagen“). Anlass: peBs Assistent sieht den Altbestand in Paperless durch und schickt dabei alte Quittungen.
+- Prüfen ohne Dokumenttext: Dienst `tankbelege_erkunden` (Volltextsuche `suche`, ohne `mit_text`) zeigt je Dokument
+  `werte.sicher` – so lässt sich nach einer Änderung an echten Paperless-Dokumenten nachsehen, ob Tankbelege noch und
+  andere Dokumente nicht mehr erkannt werden.
 
 ## Position halten (gemeinsamer Baustein)
 
