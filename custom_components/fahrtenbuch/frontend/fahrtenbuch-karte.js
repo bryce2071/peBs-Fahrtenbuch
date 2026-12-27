@@ -27,7 +27,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.17.0";
+const FBK_VERSION = "1.18.0";
 const FBK_HERKUNFT = "peBs Fahrtenbuch";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -416,6 +416,7 @@ export function hilfeAllgemeinHtml(m) {
   const v = esc(NAMEN.v);
   const firma = NAMEN.firma ? esc(NAMEN.firma) : "";
   return hilfeHtml(m, "allgemein", "Wichtig zu wissen", [
+    "<b>Fragen an Claude als orange Zahl</b> (neu in 1.18): Hast du über „Claude fragen“ etwas gefragt, steht eine orange Zahl mit Sprechblase am Knopf „Claude fragen“ und am Reiter, an dem du gefragt hast – genauso links im Menü und oben am Tab. Sie zählt vom Absenden, bis du die Antwort gesehen hast. Grau ist sie, wenn „Fragen an Claude“ im Balken über der Karte nicht mitzählt.",
     "<b>Dubletten bei Tankbelegen</b> (neu in 1.17): Kommt ein Beleg zu einer Tankung, die schon einen hat, oder derselbe Beleg noch einmal, sortiert ihn das Fahrtenbuch von selbst aus (in Paperless bleibt er). Im peBs Assistenten steht dann oben unter „Zu tun“ nur eine Meldung mit „Zurückholen“. Passt ein Beleg nur zum Teil zu einer eingetragenen Tankung – gleicher Betrag, aber andere oder unlesbare Liter –, fragt der Assistent „Ist das doppelt?“ und zeigt beide direkt darunter.",
     "<b>Im peBs Assistenten korrigieren</b> (neu in 1.16): Dort steht unter jedem Dokument „Verarbeitet und weitergeleitet an“. „War kein Tankbeleg“ nimmt einen Vorschlag zurück bzw. den Beleg von der Tankung (die Tankung bleibt). Rückgängig geht an derselben Stelle.",
     `Fahrten und Ladungen beim ${e} erkennt Home Assistant selbst – aus der Fahrzeug-Integration, der Wallbox und evcc. Eine Fahrt ist alles zwischen zwei Mal „geparkt“, bei dem der km-Stand gestiegen ist. Tankungen beim ${v} trägst du selbst ein.`,
@@ -1075,7 +1076,7 @@ export function karteHtml(m) {
 ${offen}${status}
 ${d ? kachelnHtml(m) : ""}
 ${d ? hilfeAllgemeinHtml(m) : ""}
-<div class="tabs" role="tablist">${TABS.map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" class="${m.tab === k ? "an" : ""}" aria-selected="${m.tab === k}">${n}${k === "tanken" && d && tankenOffen(m) ? `<span class="tab-zahl">${tankenOffen(m)}</span>` : ""}</button>`).join("")}</div>
+<div class="tabs" role="tablist">${TABS.map(([k, n]) => `<button role="tab" data-a="tab" data-v="${k}" class="${m.tab === k ? "an" : ""}" aria-selected="${m.tab === k}">${n}${typeof m.claude === "function" ? m.claude(k) : ""}${k === "tanken" && d && tankenOffen(m) ? `<span class="tab-zahl">${tankenOffen(m)}</span>` : ""}</button>`).join("")}</div>
 <div class="inhalt${m.laedt && d && d.monat !== m.monat ? " alt" : ""}">${d ? hilfeTabHtml(m) : ""}${inhalt}</div>
 </ha-card>`;
 }
@@ -3339,6 +3340,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
             kontext: PebsWeitergeben.kuerzen([e.titel, e.text].filter(Boolean).join("\n\n"), 4000), text, wann,
             ...(stunden ? { stunden: Number(stunden) } : {}), pfad: `${window.location.pathname}${window.location.search}`.slice(0, 300),
             ...(f.auf ? { antwort_auf: f.auf } : {}), ...(e.erledigen ? { erledigen: e.erledigen } : {}),
+            ...(PebsWeitergeben.reiterVon(karte) ? { reiter: PebsWeitergeben.reiterVon(karte) } : {}),
           },
         });
         const a = (r && r.response) || {};
@@ -3352,6 +3354,77 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       } finally {
         el.disabled = false;
       }
+    }
+
+    // ---- Fragen an Claude zählen (orange Zahl am Eintrag, am Bereich und am Reiter)
+
+    static reiterVon(karte) {
+      try {
+        const r = karte && typeof karte.pebsReiter === "function" ? karte.pebsReiter() : "";
+        const t = String(r || "").trim();
+        return /^[^\s<>"'`\\/?#&]{1,40}$/.test(t) ? t : "";
+      } catch (x) {
+        return "";
+      }
+    }
+
+    static claudeWerte(karte) {
+      const h = karte && karte._hass;
+      const st = h && h.states && h.states[PebsWeitergeben.CLAUDE_SENSOR];
+      return (st && st.attributes) || {};
+    }
+
+    static claudeOffen(karte, ...eintraege) {
+      const s = PebsWeitergeben.claudeWerte(karte).claude_schluessel;
+      if (!s || typeof s !== "object") return 0;
+      return eintraege.flat(4).filter(Boolean).reduce((n, e) => {
+        const k = typeof e === "string" ? e : PebsWeitergeben.schluessel(e);
+        return n + (Number(s[k]) || 0);
+      }, 0);
+    }
+
+    static claudeAnzahl(karte, quelle, ...ids) {
+      return PebsWeitergeben.claudeOffen(karte, ids.flat(4).filter((id) => id !== undefined && id !== null && id !== "").map((id) => ({ id: String(id), quelle })));
+    }
+
+    static claudeJeReiter(karte, quelle, reiter = [], rest = reiter[0]) {
+      const r = PebsWeitergeben.claudeWerte(karte).claude_reiter;
+      const q = r && typeof r === "object" && r[quelle] && typeof r[quelle] === "object" ? r[quelle] : {};
+      const aus = {};
+      reiter.forEach((x) => { aus[x] = 0; });
+      Object.entries(q).forEach(([x, n]) => {
+        const ziel = Object.prototype.hasOwnProperty.call(aus, x) ? x : rest;
+        if (ziel !== undefined) aus[ziel] = (aus[ziel] || 0) + (Number(n) || 0);
+      });
+      return aus;
+    }
+
+    static claudeReiter(karte, quelle, reiter) {
+      const r = PebsWeitergeben.claudeWerte(karte).claude_reiter;
+      const q = r && typeof r === "object" ? r[quelle] : null;
+      if (!q || typeof q !== "object") return 0;
+      if (reiter === undefined || reiter === null) return Object.values(q).reduce((n, x) => n + (Number(x) || 0), 0);
+      return Number(q[String(reiter)]) || 0;
+    }
+
+    static claudeZahl(karte, n, opt = {}) {
+      const z = Number(n) || 0;
+      if (z <= 0) return "";
+      if (karte) PebsWeitergeben.binden(karte);
+      const titel = opt.titel || `${z === 1 ? "1 Frage" : `${z} Fragen`} an Claude – offen oder die Antwort noch nicht gesehen`;
+      return `<span class="pebs-claude-zahl" title="${PebsWeitergeben.esc(titel)}"><ha-icon icon="mdi:chat-question-outline"></ha-icon>${z > 99 ? "99+" : z}</span>`;
+    }
+
+    static claudeNeu(karte, hass) {
+      const st = hass && hass.states && hass.states[PebsWeitergeben.CLAUDE_SENSOR];
+      if (!karte || karte.__pebsClaudeObj === st) return false;
+      karte.__pebsClaudeObj = st;
+      const a = (st && st.attributes) || {};
+      const stand = JSON.stringify([a.claude_schluessel || null, a.claude_reiter || null]);
+      const erst = karte.__pebsClaudeStand === undefined;
+      if (karte.__pebsClaudeStand === stand) return false;
+      karte.__pebsClaudeStand = stand;
+      return !erst;
     }
 
     static zeitText(iso) {
@@ -3489,7 +3562,12 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
   PebsWeitergeben.fragenCache = new Map(); // Herkunft → { zeit, liste, darf, sofort, naechster, laedt, karten, uhr }
   PebsWeitergeben.hinweise = new Map(); // Schlüssel → Hinweis nach dem Senden
   PebsWeitergeben.neuGezeigt = new Set(); // Antworten, die beim Zeigen neu waren (bleiben bis zum Neuladen markiert)
-  PebsWeitergeben.STIL = `.pebs-wg { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:8px 0 2px; }
+  PebsWeitergeben.CLAUDE_SENSOR = "sensor.pebs_assistent_in_arbeit"; // Zahlen der Fragen an Claude (Assistent ab 1.97.0)
+  PebsWeitergeben.STIL = `.pebs-claude-zahl { display:inline-flex; align-items:center; justify-content:center; gap:2px; box-sizing:border-box;
+      min-width:20px; height:20px; padding:0 6px 0 4px; margin-inline-start:6px; border-radius:10px; font-size:12px; font-weight:600; line-height:1;
+      letter-spacing:0; vertical-align:middle; flex:none; white-space:nowrap; background:var(--accent-color, #ff9800); color:var(--text-accent-color, #fff); }
+    .pebs-claude-zahl ha-icon { --mdc-icon-size:13px; width:13px; height:13px; display:inline-flex; flex:none; margin:0; color:inherit; }
+    .pebs-wg { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:8px 0 2px; }
     .pebs-wg .pebs-wg-knopf.pebs-wg-knopf { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; gap:5px; min-height:30px;
       padding:4px 12px; margin:0; border-radius:16px; border:1px solid var(--divider-color, #ddd); font:inherit; font-size:.85rem; line-height:1.2;
       white-space:nowrap; color:var(--primary-color, #03a9f4); background:transparent; cursor:pointer; -webkit-user-select:none; user-select:none; }
@@ -3653,7 +3731,13 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         this._annahme = annahme;
         neu = true;
       }
+      if (PebsWeitergeben.claudeNeu(this, hass)) neu = true;
       if (neu) this._render();
+    }
+
+    // ab 1.18.0: Reiter für die Fragen an Claude (Baustein „Weitergeben“ schickt ihn mit)
+    pebsReiter() {
+      return this._tab || "";
     }
 
     getCardSize() {
@@ -3742,6 +3826,8 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         konto: this._kontoModell(),
         assistent: this._assistentDa(),
         hilfeOffen: this._hilfeOffen,
+        // ab 1.18.0: orange Zahl der Fragen an Claude je Reiter (ältere ohne Reiter bei „Fahrten“)
+        claude: ((cz) => (k) => PebsWeitergeben.claudeZahl(this, cz[k]))(PebsWeitergeben.claudeJeReiter(this, FBK_HERKUNFT, TABS.map((t) => t[0]), "fahrten")),
         wg: (id, titel, bereich, kompakt) => PebsWeitergeben.knoepfe(this, { id, titel, dom: bereich, quelle: FBK_HERKUNFT, tags: ["Auto"] }, { kompakt }),
       };
     }
