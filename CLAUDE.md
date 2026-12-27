@@ -48,6 +48,12 @@ Tests: `python -m pytest -q tests`.
 - Ohne neue Nummer gibt es kein Release, und der Marketplace in Home Assistant bietet kein Update an; die Action schlägt dann fehl. Tags und Releases nicht von Hand anlegen oder verschieben.
 - In Home Assistant installieren: warten, bis GitHub das Release in der Liste zeigt (`gh api repos/bryce2071/peBs-Fahrtenbuch/releases --jq '.[0].tag_name'` ergibt `x.y.z`; das dauert manchmal einige Minuten, vorher sieht es der Marketplace nicht), dann im Marketplace `update_information` und `download` für dieses Repo, danach Home Assistant neu starten.
 
+## Erklärungen in der Karte
+
+- Jede neue oder geänderte Funktion auch in den zugeklappten Erklärungen der Karte beschreiben – „Wichtig zu wissen“ (`hilfeAllgemeinHtml`) und „So funktioniert's“ des Tabs (`hilfeTabHtml`) –, damit man sie später nachlesen kann.
+- Auf jeder beteiligten Seite: Nutzt eine Funktion eine andere peBs-Integration (z. B. Hochladen über den peBs Assistenten), auch dort in deren Karte erklären.
+- Baustein (Modul-Funktion) `hilfeHtml(m, key, titel, punkte, nachsatz)`: `<details class="pebs-hilfe" data-hilfe="…">`, leere Punkte fallen weg; Aufgeklapptes bleibt offen (`m.hilfeOffen`, Listener im Konstruktor). Eingebaut am 7.12.2026 (1.6.0).
+
 ## Zusammenspiel mit peBs Assistent
 
 - Entscheidungen für den Assistenten: `assistent.py` (Dienste `assistent_offen`, `assistent_entscheiden`) und
