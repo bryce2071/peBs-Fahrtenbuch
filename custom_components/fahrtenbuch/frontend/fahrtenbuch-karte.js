@@ -27,7 +27,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.18.0";
+const FBK_VERSION = "1.18.1";
 const FBK_HERKUNFT = "peBs Fahrtenbuch";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -2168,6 +2168,10 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       const an = (art, f) => wurzel.addEventListener(art, f, true);
       an("pointerdown", (e) => this.runter(e));
       an("mousedown", (e) => {
+        // Ohne frisches pointerdown hier prüfen: Am Handy schluckt der Griff zum Vergrößern niedriger Textfelder (unten rechts,
+        // für Finger größer) die Berührung, nur mousedown und click kommen an (seit 28.12.2026).
+        const t = this.treffer;
+        if (!t || t.el !== e.target || Date.now() - t.zeit > 2500) this.runter(e);
         if (this.treffer && this.treffer.el === e.target) e.preventDefault(); // Fokus und Einfügemarke bleiben, wo sie sind
       });
       an("click", (e) => this.klick(e));
