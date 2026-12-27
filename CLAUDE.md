@@ -19,6 +19,7 @@ zum Suchen mit `grep`. Kommt eine Funktion dazu oder zieht sie um, Überblick un
 | Thema | Dateien | Einstieg |
 | --- | --- | --- |
 | Fahrten, Ladungen und Verbrauch erkennen und auswerten | `logik.py` | `_fahrt_beginn`, `_fahrt_ende`, `_laden_u_ende`, `_wallbox`, `_auswerten_n` |
+| Zündung „geparkt“ und DC-Laden aus den Zustandswerten erkennen | `logik.py`, `kern.py`, `const.py` | `_geparkt`, `_ist_dc`, `AUS`, `OPT_AUS` |
 | Ablauf, Speichern, Dienste, Nachtragen aus dem Verlauf | `kern.py` | `FahrtenbuchKern`, `_erstimport`, `_nach_aenderung` |
 | Tankungen und ihre Auswertung | `logik.py` | `_tankungen_auswerten` |
 | Ladeorte und Preise je Ort | `logik.py` | `_ort_von`, `_ortpreis`, `_ort_anlegen` |
@@ -98,6 +99,19 @@ Tests: `python -m pytest -q tests`.
 - Prüfen ohne Dokumenttext: Dienst `tankbelege_erkunden` (Volltextsuche `suche`, ohne `mit_text`) zeigt je Dokument
   `werte.sicher` – so lässt sich nach einer Änderung an echten Paperless-Dokumenten nachsehen, ob Tankbelege noch und
   andere Dokumente nicht mehr erkannt werden.
+
+## Zündung und Ladezustand erkennen (ab 1.4.2, MG SAIC 2.0.0)
+
+- Anlass (5.12.2026): Seit MG SAIC 2.0.0 liefert die Fahrzeug-Integration Schlüssel statt englischer Texte – Zündung
+  (`sensor.mg_zs_ev_power_mode`) `off`, `accessory`, `on`, `start`; Ladestatus (`sensor.mg_zs_ev_charging_status`) u. a.
+  `charging_ac`, `charging_dc`, `connecting`, `plugged_in`, `charging_finished`, `unplugged`. Vorher kamen „Off“,
+  „Charging (DC)“ usw.
+- Geparkt: `_geparkt(pm)` vergleicht ohne Groß-/Kleinschreibung mit der Liste `AUS`, die `kern.py` aus der Option
+  „geparkt“ füllt (`OPT_AUS`, kommagetrennt, Standard `off, accessory`, in der Einrichtung änderbar); jeder andere
+  Zustand zählt als „fährt“. Beim Nutzer eingestellt: „Off, Accessory, off, accessory“ (alte und neue Schreibweise).
+- DC-Laden: `_ist_dc(cs)` zerlegt den Ladestatus an allem, was kein Buchstabe und keine Ziffer ist, und sucht `dc` als
+  eigenen Teil – passt zu `charging_dc` und zum alten „Charging (DC)“, nicht zu Wörtern, in denen „dc“ nur vorkommt.
+- Tests: `tests/test_logik_zustaende.py`.
 
 ## Summen je Tag, Monat und Jahr (Tab „Summen“)
 
