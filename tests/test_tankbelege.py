@@ -37,7 +37,7 @@ MwSt A 19,00% Netto 27,82 MwSt 5,28 Brutto 33,10
         {"liter": 16.81, "preis_l": 1.969, "betrag": 33.10, "sicher": True, "datum": "2026-11-22", "tankstelle": "Aral"},
     ),
     "shell_mit_kaffee": (
-        """Shell Station Baden-Baden
+        """Shell Station Musterstadt
 Saeule 5 Super FuelSave 95
 16,81 Ltr x 1,969 EUR/Ltr 33,10 A
 Kaffee gross 3,50 B
