@@ -5,6 +5,7 @@
 Domain `fahrtenbuch`, Karte `custom:fahrtenbuch-karte`, Daten in `<config>/fahrtenbuch/`.
 
 - E-Auto: Fahrten und Ladungen automatisch aus den Entitäten der Fahrzeug-Integration, dazu Wallbox und auf Wunsch evcc.
+- Summen: geladene kWh bzw. bezahlte € je Tag, Monat und Jahr nach Ladeort oder nach Kosten (Tab „Summen“).
 - Verbrenner: Tankungen von Hand, Verbrauch nach der Volltank-Methode, Kostenvergleich mit dem E-Auto.
 - Tankbelege als Foto/PDF, Ablage und Texterkennung über Paperless-ngx; Ladepreise aus Laderechnungen im Postfach.
 - Tankzahlungen laut Konto ohne Eintrag: eintragen oder verwerfen (im peBs Assistenten).
@@ -30,7 +31,8 @@ zum Suchen mit `grep`. Kommt eine Funktion dazu oder zieht sie um, Überblick un
 | Sensoren | `sensor.py` | `FahrtenbuchSensor`, `LadebelegeSensor` |
 | Dateien, Sicherung | `speicher.py` | `daten_schreiben`, `letzte_sicherung` |
 | Einrichtung und Optionen | `config_flow.py` | `async_step_wallbox`, `async_step_orte` |
-| Karte: Tankbeleg, Summen, Dialoge | Karte |  |
+| Summen je Tag, Monat und Jahr (Tab „Summen“) | Karte, `logik.py` | `summenHtml`, `summen`, `ladungAnteile`, `SICHTEN`, `_aus_ladung_kurz` |
+| Karte: Tankbeleg, Dialoge | Karte |  |
 | ✕ zum Leeren in Eingabe- und Suchfeldern (gemeinsamer Baustein) | Karte | `PebsLeeren`, `PebsLeeren.anbinden` |
 
 Karte: Die Abschnitte stehen als Kommentar im Code (`grep -n -- "// ---"`), z. B. „Tankbeleg“, „Summen je Tag, Monat und Jahr“, „Dialoge“.
@@ -96,6 +98,31 @@ Tests: `python -m pytest -q tests`.
 - Prüfen ohne Dokumenttext: Dienst `tankbelege_erkunden` (Volltextsuche `suche`, ohne `mit_text`) zeigt je Dokument
   `werte.sicher` – so lässt sich nach einer Änderung an echten Paperless-Dokumenten nachsehen, ob Tankbelege noch und
   andere Dokumente nicht mehr erkannt werden.
+
+## Summen je Tag, Monat und Jahr (Tab „Summen“)
+
+- Wunsch des Nutzers (26.11.2026, damals noch das Fahrtenbuch als Pyscript mit Karte 1.1.0; beim Umbau zur Integration
+  übernommen): geladene kWh bzw. Kosten je Tag, Monat und Jahr, getrennt nach Ladeort und nach Kosten, als Diagramm
+  und Tabelle.
+- Zwei Sichten (`SICHTEN` in der Karte; Reihenfolge = Stapel von unten nach oben und Legende):
+  - „Nach Ort“: kostenloser Ladeort (Name aus den Einstellungen, `NAMEN.firma`; ohne Namen entfällt die Spalte) /
+    Zuhause (günstig) / Auswärts (ungünstig).
+  - „Nach Kosten“: kostenlos (Sonne zuhause und der kostenlose Ladeort) / kostengünstig (Netzstrom zuhause) / teuer
+    (auswärts bezahlt).
+- Zeitraum Tag (die Tage des Monats oben) / Monat / Jahr (`summenAchse`), Maß kWh oder €. Die Auswahl merkt sich jedes
+  Gerät (`localStorage` `fbk_aw`, geprüft mit `awPruefen`, Standard `AW_STANDARD`). Das Diagramm je Jahr erscheint
+  erst, wenn es Ladungen aus mindestens zwei Jahren gibt.
+- € = bezahlt (`ladungAnteile`): Sonnenstrom zählt hier 0 € (im Tab „Laden“ dagegen mit dem Wert aus den
+  Einstellungen), der kostenlose Ladeort und Orte mit 0 € sind kostenlos. Ladungen ohne Preis zählen bei den kWh mit,
+  bei den € nicht (`offen`; `kb` = kWh mit bekanntem Preis für den Durchschnittspreis).
+- Daten: Dienst `fahrtenbuch.liste` mit `alle_ladungen: true` liefert `ladungen_alle` – alle Ladungen in Kurzform
+  (`logik._aus_ladung_kurz`: `t`, `art`, `firma`, `kwh`, `netz_kwh`, `sonne_kwh`, `eur`, `sonne_eur`, `pq`). Die Karte
+  holt sie beim Wechsel auf „Summen“ nach, wenn sie fehlen.
+- Darstellung: gestapelte Säulen (`summenBlockHtml`; Antippen zeigt die Werte als Zettel zum Markieren und Kopieren,
+  `_tipZeigen`) und Tabelle (`summenTabelleHtml`). Farben „Nach Ort“ wie die Ladeorte im Tab „Laden“, „Nach Kosten“ als
+  Abstufungen eines Farbtons (hell = kostenlos, dunkel = teuer). Unter der Aufteilung „Weitergeben“ (Kopieren, Teilen,
+  Als Aufgabe, Claude fragen).
+- Erklärt zugeklappt unter „So funktioniert's“ im Tab „Summen“ (`hilfeTabHtml`).
 
 ## Position halten (gemeinsamer Baustein)
 
