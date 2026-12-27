@@ -510,6 +510,36 @@
           "description": "List like [\"paperless:123\"]."
         }
       }
+    },
+    "verbund_korrektur": {
+      "name": "Correct a document",
+      "description": "For peBs Assistent: view, undo or change what a document did here.",
+      "fields": {
+        "aktion": {
+          "name": "Action",
+          "description": "Action."
+        },
+        "dokument": {
+          "name": "Document",
+          "description": "Document."
+        },
+        "paperless_id": {
+          "name": "Paperless ID",
+          "description": "Paperless ID."
+        },
+        "id": {
+          "name": "Entry",
+          "description": "Entry."
+        },
+        "wert": {
+          "name": "New value",
+          "description": "New value."
+        },
+        "angaben": {
+          "name": "Document details",
+          "description": "Document details."
+        }
+      }
     }
   }
 }

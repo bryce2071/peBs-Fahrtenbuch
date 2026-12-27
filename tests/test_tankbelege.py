@@ -600,7 +600,7 @@ async def test_probelauf_aendert_nichts(hass: ha_attrappe.FakeHass) -> None:
     erg = await dienst(hass, "tankbelege_suchen", probelauf=True, tage=10)
     assert erg["probelauf"] is True and erg["tage"] == 10
     assert [e["aktion"] for e in erg["ergebnis"]] == ["an die Tankung vom 21.11.2026 hängen", "als Tankung vorschlagen"]
-    assert len(ha_attrappe.SITZUNG.aufrufe) == 1 and tb.suche == {"seit": "", "geprueft": []}
+    assert len(ha_attrappe.SITZUNG.aufrufe) == 1 and tb.suche == {"seit": "", "geprueft": [], "abgelehnt": []}
     assert tb.vorschlaege() == [] and "beleg" not in datei_lesen(hass)["tankungen"][0]
 
 
@@ -670,3 +670,17 @@ async def test_doppelt_hochgeladener_beleg_nur_einmal_vorgeschlagen(hass: ha_att
     assert [v["id"] for v in tb.vorschlaege()] == [zweiter]
     await dienst(hass, "tanken", datum="2026-11-22", km=50000, liter=16.81, beleg=zweiter)
     assert tb.vorschlaege() == [] and tb.stand(erster) is None
+
+
+async def test_korrektur_aus_dem_assistenten(hass: ha_attrappe.FakeHass) -> None:
+    """Ab 1.16.0: „War kein Tankbeleg“ – Vorschlag weg, auch nach dem nächsten Lesen; Rückgängig holt ihn wieder."""
+    tb = await starten(hass)
+    ha_attrappe.SITZUNG.antworten.extend([dokumente(dok(500, "e-receipt", E_BELEG)), (200, PDF, {"Content-Type": "application/pdf"})])
+    await hass.spaeter_ausloesen()
+    assert len(tb.belege) == 1
+    stand = await dienst(hass, "verbund_korrektur", paperless_id=500)
+    assert stand["posten"][0]["weg"] is False
+    assert (await dienst(hass, "verbund_korrektur", paperless_id=500, aktion="weg"))["ok"] and tb.vorschlaege() == []
+    assert (await dienst(hass, "verbund_korrektur", paperless_id=500))["posten"][0]["weg"]
+    assert (await dienst(hass, "verbund_korrektur", paperless_id=501))["posten"] == []
+    assert not (await dienst(hass, "verbund_korrektur", paperless_id=501, aktion="weg"))["ok"]

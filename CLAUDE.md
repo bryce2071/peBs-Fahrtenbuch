@@ -85,3 +85,9 @@ Tests: `python -m pytest -q tests`.
 - „Zu entscheiden“ (`assistent.py`): Einträge tragen `bezuege` (Tankbeleg: `paperless:`, dazu `buchung:` der passenden
   Abbuchung; Tankzahlung: `buchung:`) – der peBs Assistent (ab 1.73.0) zeigt darunter „Dazu in anderen
   Integrationen“. Erklärt in „Wichtig zu wissen“ der Karte. Test: `tests/test_verbund.py`.
+
+## Korrigieren aus dem peBs Assistenten (ab 1.16.0)
+
+- Dienst `verbund_korrektur` (Vertrag: `docs/verbund.md` im Repo peBs-Assistent, Punkt 9; `aktion` stand | weg | zurueck |
+  aendern | annehmen, `paperless_id`/`dokument`, `id`, `wert`). „War kein Tankbeleg“ nimmt einen Vorschlag zurück bzw. den Beleg von der Tankung (die Tankung bleibt). Code: `tankbelege_ablauf.korrektur`, abgelehnte Paperless-Kennungen in `suche.abgelehnt`.
+  Die Karte des Assistenten zeigt die Knöpfe unter „Verarbeitet und weitergeleitet an“ – ändern sich Felder, dort mitziehen.

@@ -510,6 +510,36 @@
           "description": "Liste wie [\"paperless:123\"]."
         }
       }
+    },
+    "verbund_korrektur": {
+      "name": "Dokument korrigieren",
+      "description": "Für den peBs Assistenten: was ein Dokument hier bewirkt hat ansehen, zurücknehmen oder ändern.",
+      "fields": {
+        "aktion": {
+          "name": "Aktion",
+          "description": "Aktion."
+        },
+        "dokument": {
+          "name": "Dokument",
+          "description": "Dokument."
+        },
+        "paperless_id": {
+          "name": "Paperless-Kennung",
+          "description": "Paperless-Kennung."
+        },
+        "id": {
+          "name": "Eintrag",
+          "description": "Eintrag."
+        },
+        "wert": {
+          "name": "Neuer Wert",
+          "description": "Neuer Wert."
+        },
+        "angaben": {
+          "name": "Angaben aus dem Dokument",
+          "description": "Angaben aus dem Dokument."
+        }
+      }
     }
   }
 }

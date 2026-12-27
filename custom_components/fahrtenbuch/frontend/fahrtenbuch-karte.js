@@ -27,7 +27,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.15.1";
+const FBK_VERSION = "1.16.0";
 const FBK_HERKUNFT = "peBs Fahrtenbuch";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -416,6 +416,7 @@ export function hilfeAllgemeinHtml(m) {
   const v = esc(NAMEN.v);
   const firma = NAMEN.firma ? esc(NAMEN.firma) : "";
   return hilfeHtml(m, "allgemein", "Wichtig zu wissen", [
+    "<b>Im peBs Assistenten korrigieren</b> (neu in 1.16): Dort steht unter jedem Dokument „Verarbeitet und weitergeleitet an“. „War kein Tankbeleg“ nimmt einen Vorschlag zurück bzw. den Beleg von der Tankung (die Tankung bleibt). Rückgängig geht an derselben Stelle.",
     `Fahrten und Ladungen beim ${e} erkennt Home Assistant selbst – aus der Fahrzeug-Integration, der Wallbox und evcc. Eine Fahrt ist alles zwischen zwei Mal „geparkt“, bei dem der km-Stand gestiegen ist. Tankungen beim ${v} trägst du selbst ein.`,
     `Die Kacheln oben vergleichen beide Autos je 100 km im gewählten Monat (mit ‹ › wechseln); antippen springt in den passenden Tab. „≈“ heißt geschätzt bzw. angenommen.`,
     `Strom kostet zuhause deinen Strompreis, Sonnenstrom den eigenen Wert aus den Einstellungen (Standard 8 ct, die entgangene Einspeisevergütung)${firma ? `, bei „${firma}“ nichts` : ""}; unterwegs zählt der gemerkte oder eingetragene Preis. Eine Fahrt kostet so viel, wie der Strom im Akku im Schnitt gekostet hat.`,

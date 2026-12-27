@@ -94,7 +94,7 @@ class Tankbelege:
         self._laeufe: set[str] = set()
         self._schreiben = asyncio.Lock()
         self._abmelden: list[Any] = []
-        self.suche: dict[str, Any] = {"seit": "", "geprueft": []}
+        self.suche: dict[str, Any] = {"seit": "", "geprueft": [], "abgelehnt": []}
         self._such_sperre = asyncio.Lock()
         self._start_timer: Any = None
         self._neu_zuletzt: int | None = None
@@ -115,6 +115,7 @@ class Tankbelege:
         self.suche = {
             "seit": str(suche.get("seit") or ""),
             "geprueft": [n for n in suche.get("geprueft") or [] if isinstance(n, int)][-TANKBELEG_GEPRUEFT_MAX:],
+            "abgelehnt": [n for n in suche.get("abgelehnt") or [] if isinstance(n, int)][-TANKBELEG_GEPRUEFT_MAX:],
         }
         self._abmelden.append(async_at_started(self.hass, self._gestartet))
 
@@ -382,6 +383,46 @@ class Tankbelege:
             await self._speichern()
             self._melden()
         return {"ok": True, "verworfen": weg}
+
+    async def korrektur(self, d: dict[str, Any]) -> dict[str, Any]:
+        """Dienst ``verbund_korrektur`` (ab 1.16.0, Vertrag in docs/verbund.md des peBs Assistenten): stand, weg (war kein
+        Tankbeleg – Beleg verwerfen bzw. von der Tankung nehmen), zurueck. Eine eingetragene Tankung bleibt immer."""
+        pid = tankbelege._dok_id(d.get("paperless_id"))
+        aktion = str(d.get("aktion") or "stand")
+        abgelehnt = self.suche.setdefault("abgelehnt", [])
+        ids = [bid for bid, b in self.belege.items() if pid is not None and not b.get("verworfen")
+               and tankbelege._dok_id(b.get("paperless_id")) == pid]
+        if aktion == "stand":
+            weg = pid is not None and pid in abgelehnt and not ids
+            return {"ok": True, "name": "peBs Fahrtenbuch", "annehmen": "", "posten": [{
+                "id": str(pid), "titel": "Tankbeleg", "weg": weg, "text": "kein Tankbeleg" if weg else "",
+                "weg_text": "War kein Tankbeleg"}] if ids or weg else []}
+        if pid is None:
+            return {"ok": False, "fehler": "paperless_id fehlt."}
+        if aktion == "weg":
+            if not ids:
+                return {"ok": False, "fehler": "Zu diesem Dokument gibt es im Fahrtenbuch keinen Beleg mehr."}
+            tankungen = [t for t in logik._DB.get("tankungen") or [] if str(t.get("beleg") or "") in ids]
+            for t in tankungen:
+                t.pop("beleg", None)
+            if pid not in abgelehnt:
+                abgelehnt.append(pid)
+                del abgelehnt[:-TANKBELEG_GEPRUEFT_MAX]
+            await self.verwerfen(ids)
+            if tankungen:
+                await self.kern._nach_aenderung()
+                return {"ok": True, "text": "Der Beleg hängt nicht mehr an der Tankung. Die Tankung selbst bleibt – löschen "
+                                            "kannst du sie im Fahrtenbuch."}
+            return {"ok": True, "text": "Nicht mehr als Tankung vorgeschlagen."}
+        if aktion == "zurueck":
+            r = await self.suchen(paperless_id=pid, erzwingen=True)
+            if not r.get("ok"):
+                return r
+            if pid in abgelehnt:
+                abgelehnt.remove(pid)
+                await self._speichern()
+            return {"ok": True, "text": f"Tankbeleg: {(r.get('ergebnis') or [{}])[0].get('aktion') or 'wieder angesehen'}."}
+        return {"ok": False, "fehler": f"Unbekannte Aktion „{aktion}“."}
 
     async def aufraeumen(self) -> None:
         if await self._aufraeumen():

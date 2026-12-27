@@ -747,6 +747,10 @@ class FahrtenbuchKern:
             return {"ok": True, "name": verbund.NAME, "karte": verbund.KARTE,
                     "treffer": verbund.suchen(list(logik._DB.get("tankungen") or []), dict(belege),
                                               daten.get("bezuege"), list(bank.get("buchungen") or []))}
+        if name == "verbund_korrektur":  # ab 1.16.0: im peBs Assistenten zurücknehmen
+            if self.tankbelege is None:
+                return antwort_fehler(TEXT_STARTET)
+            return await self.tankbelege.korrektur(daten)
         if name.startswith("ladebelege_"):
             if self.belege is None:
                 return antwort_fehler(

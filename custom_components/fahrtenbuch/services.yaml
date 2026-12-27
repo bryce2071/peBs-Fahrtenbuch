@@ -300,3 +300,24 @@ verbund_suchen:
       example: '["paperless:123"]'
       selector:
         object:
+
+verbund_korrektur:
+  fields:
+    aktion:
+      selector:
+        text:
+    dokument:
+      selector:
+        text:
+    paperless_id:
+      selector:
+        text:
+    id:
+      selector:
+        text:
+    wert:
+      selector:
+        text:
+    angaben:
+      selector:
+        object:
