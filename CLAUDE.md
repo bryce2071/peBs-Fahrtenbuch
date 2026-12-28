@@ -42,6 +42,8 @@ Tests: `python -m pytest -q tests`.
 
 ## Versionsnummern und Releases
 
+- Umbenannt am 28.12.2026: Das Repo hieß bis dahin `peBs-Fahrtenbuch`. GitHub leitet alte Adressen weiter; der Marketplace
+  behält in Home Assistant Ordner, Domain und Karten-Adresse unverändert – dort heißt also nichts neu.
 - Jede Änderung an `custom_components/` bekommt eine neue Versionsnummer `x.y.z`: Fehlerbehebung → z, neue Funktion → y, große Umstellung → x.
 - Die Nummer steht an diesen Stellen und muss überall gleich sein:
   - `custom_components/fahrtenbuch/manifest.json` („version“)
@@ -49,7 +51,7 @@ Tests: `python -m pytest -q tests`.
   - `custom_components/fahrtenbuch/frontend/fahrtenbuch-karte.js` (`FBK_VERSION`)
 - Nach dem Push auf `main` legt die Action „Release“ (`.github/workflows/release.yml`) Tag und GitHub-Release mit dieser Nummer an (ohne „v“, z. B. `1.4.0`). Die Commit-Texte seit dem letzten Release werden zu den Release-Notes, die Home Assistant im Update-Dialog zeigt – deshalb als Betreff „x.y.z: Was ist neu“ und darunter kurz auf Deutsch, was sich ändert.
 - Ohne neue Nummer gibt es kein Release, und der Marketplace in Home Assistant bietet kein Update an; die Action schlägt dann fehl. Tags und Releases nicht von Hand anlegen oder verschieben.
-- In Home Assistant installieren: warten, bis GitHub das Release in der Liste zeigt (`gh api repos/bryce2071/peBs-Fahrtenbuch/releases --jq '.[0].tag_name'` ergibt `x.y.z`; das dauert manchmal einige Minuten, vorher sieht es der Marketplace nicht), dann im Marketplace `update_information` und `download` für dieses Repo, danach Home Assistant neu starten.
+- In Home Assistant installieren: warten, bis GitHub das Release in der Liste zeigt (`gh api repos/bryce2071/peBs-ha-fahrtenbuch/releases --jq '.[0].tag_name'` ergibt `x.y.z`; das dauert manchmal einige Minuten, vorher sieht es der Marketplace nicht), dann im Marketplace `update_information` und `download` für dieses Repo, danach Home Assistant neu starten.
 
 ## Erklärungen in der Karte
 
@@ -188,7 +190,7 @@ Tests: `python -m pytest -q tests`.
 
 ## Korrigieren aus dem peBs Assistenten (ab 1.16.0)
 
-- Dienst `verbund_korrektur` (Vertrag: `docs/verbund.md` im Repo peBs-Assistent, Punkt 9; `aktion` stand | weg | zurueck |
+- Dienst `verbund_korrektur` (Vertrag: `docs/verbund.md` im Repo peBs-ha-assistent, Punkt 9; `aktion` stand | weg | zurueck |
   aendern | annehmen, `paperless_id`/`dokument`, `id`, `wert`). „War kein Tankbeleg“ nimmt einen Vorschlag zurück bzw. den Beleg von der Tankung (die Tankung bleibt). Code: `tankbelege_ablauf.korrektur`, abgelehnte Paperless-Kennungen in `suche.abgelehnt`.
   Die Karte des Assistenten zeigt die Knöpfe unter „Verarbeitet und weitergeleitet an“ – ändern sich Felder, dort mitziehen.
 
@@ -201,14 +203,14 @@ Tests: `python -m pytest -q tests`.
     (nebeneinander, am Handy untereinander). Nur dann eine Aufgabe.
   - Anderes Datum, anderer Betrag, andere Nummer oder eine andere Person im Haushalt: kein Doppel, keine Frage.
 - Dokumente (Paperless, Synology Drive) prüft und löscht nur peBs Assistent; hier geht es um die eigenen Einträge.
-  Vorbild: Repo peBs-Assistent, `dubletten_logik.py`, `dubletten.py`, in der Karte `_dublettenHtml` und
+  Vorbild: Repo peBs-ha-assistent, `dubletten_logik.py`, `dubletten.py`, in der Karte `_dublettenHtml` und
   `_dubletteFrageHtml` (dort in der CLAUDE.md: „Dubletten ab“).
 - Umgesetzt ab 1.17.0 für Tankbelege (`tankbelege_ablauf.py`, Abschnitt „Dubletten“): Beleg zu einer Tankung, die schon
   einen hat (`suchen`), oder mit gleichem Tag, Litern und Betrag (`_doppelt`, `_aufraeumen`) → weg und Meldung
   (`suche["dubletten"]`, `dubletten_meldungen`, `dublette_antwort`); Zurückgeholtes steht in `suche["nicht_doppelt"]`.
   Nur Betrag oder nur Liter gleich (`aehnliche_tankung`) → Frage mit Feld `paar` (`assistent._paar`, Aktion „ja“).
   Fahrten und Ladungen prüft `logik._ist_doppelt` schon beim Eintragen. Vertrag: `docs/verbund.md` im Repo
-  peBs-Assistent, „Dubletten“.
+  peBs-ha-assistent, „Dubletten“.
 
 ## „Antworten“ im Baustein „Weitergeben“ (gemeinsamer Baustein, ab 1.14.0)
 

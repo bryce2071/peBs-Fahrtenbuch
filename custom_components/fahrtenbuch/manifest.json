@@ -5,11 +5,11 @@
   "codeowners": ["@bryce2071"],
   "config_flow": true,
   "dependencies": ["frontend", "http"],
-  "documentation": "https://github.com/bryce2071/peBs-Fahrtenbuch",
+  "documentation": "https://github.com/bryce2071/peBs-ha-fahrtenbuch",
   "integration_type": "service",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/bryce2071/peBs-Fahrtenbuch/issues",
+  "issue_tracker": "https://github.com/bryce2071/peBs-ha-fahrtenbuch/issues",
   "requirements": ["pypdf>=4.0.0"],
   "single_config_entry": true,
-  "version": "1.18.2"
+  "version": "1.18.3"
 }

@@ -41,7 +41,7 @@ invoices in Gmail. German user interface.*
   auf einem Kassenbon oder kWh beim Laden zählen nicht. Belege, die älter als 60 Tage sind (z. B. aus dem Altbestand,
   den peBs Assistent durchsieht), hängt es nur an eine passende Tankung; eine neue Tankung schlägt es dafür nicht vor
   (ab 1.13.2).
-- **Abgleich mit dem Konto (optional):** Ist die Integration [peBs Kontoauszüge](https://github.com/bryce2071/peBs-kontoauszuege)
+- **Abgleich mit dem Konto (optional):** Ist die Integration [peBs Kontoauszüge](https://github.com/bryce2071/peBs-ha-kontoauszuege)
   installiert, zeigt der Tab „Tanken“ die Tankzahlungen der letzten 60 Tage, zu denen keine Tankung passt (Betrag auf
   5 Cent, Datum ±3 Tage; jede Tankung deckt eine Zahlung) – antippen öffnet die Maske mit Datum, Betrag und
   Tankstelle, es fehlen nur Liter und km-Stand; ✕ heißt „kein Tankbeleg“ (z. B. Waschanlage, Shop, anderes Auto).
@@ -50,7 +50,7 @@ invoices in Gmail. German user interface.*
   mehreren kleinen Zahlungen an denselben Empfänger schlägt das Fahrtenbuch eine vor (im peBs Assistent), einzelne
   lassen sich als Ausnahme wiederherstellen. Gespeichert werden von den Kontodaten nur, welche Zahlungen verworfen
   wurden (Kennung und Prüfsumme), dazu die Regeln (`kontoabgleich.json`).
-- **Mit [peBs Assistent](https://github.com/bryce2071/peBs-Assistent) (optional):** „+ Tanken“ und „Beleg hochladen“
+- **Mit [peBs Assistent](https://github.com/bryce2071/peBs-ha-assistent) (optional):** „+ Tanken“ und „Beleg hochladen“
   springen in den Upload des Assistenten (mit Link zurück); Paperless liest den Beleg, das Fahrtenbuch schlägt die
   Tankung vor. Neue Tankbelege und Tankzahlungen ohne Eintrag stehen im Tab „Tanken“ nur als Hinweis – antippen
   öffnet den Assistenten, gefiltert auf diese Einträge; eingetragen oder verworfen wird dort. „ohne Beleg“ öffnet
@@ -81,7 +81,7 @@ invoices in Gmail. German user interface.*
 ## Installation
 
 1. **Einstellungen → Marketplace → ⋮ → Benutzerdefinierte Repositories** und
-   `https://github.com/bryce2071/peBs-Fahrtenbuch` als **Integration** hinzufügen.
+   `https://github.com/bryce2071/peBs-ha-fahrtenbuch` als **Integration** hinzufügen.
 2. „Fahrtenbuch“ installieren und Home Assistant neu starten.
 3. **Einstellungen → Geräte & Dienste → Integration hinzufügen → Fahrtenbuch** und die drei Seiten ausfüllen:
    - **Fahrzeug:** Namen der Autos (so heißen sie in Karte und Sensoren) und die Entitäten des E-Autos.
