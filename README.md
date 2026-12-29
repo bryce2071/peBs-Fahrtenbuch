@@ -26,6 +26,9 @@ invoices in Gmail. German user interface.*
   mit gemerktem oder eingetragenem Preis. Fahrtkosten nach dem gleitenden Durchschnittspreis des Akkuinhalts.
 - **Verbrenner:** Tankungen mit Datum, km-Stand, Litern und Preis; Verbrauch nach der Volltank-Methode. Bis zwei
   Volltankungen da sind, rechnet der Vergleich mit einem angenommenen Verbrauch.
+- **Fehlender Tankbeleg (ab 1.19.0):** Passen zwischen zwei Volltankungen die Liter nicht zu den Kilometern (unter 70 %
+  des üblichen Verbrauchs, mindestens 10 l zu wenig), zählt der Zeitraum vorerst nicht mit und das Fahrtenbuch fragt nach:
+  passende Abbuchung nachtragen, ohne Beleg nachtragen, nicht mitrechnen oder „Stimmt so“.
 - **Tankbelege:** In der Tanken-Maske „Foto vom Beleg“ oder „Bild oder PDF“ wählen. Der Beleg hängt dann an der
   Tankung (in der Liste mit Beleg-Symbol, beim Bearbeiten zum Ansehen). Ist die Integration **Paperless-ngx**
   eingerichtet, legt das Fahrtenbuch den Beleg dort ab („Tankbeleg <Auto> <Datum>“), liest aus dem erkannten Text
@@ -131,7 +134,8 @@ hochladen). Vorschläge für Regeln stehen als Eintrag mit `art: "vorschlag"` ob
 mit `wer`/`bis`, regel_nein), angelegte Regeln mit `art: "regel"` unter `verworfen` (regel_loeschen). `fahrtenbuch.assistent_entscheiden` mit `gruppe`, `id`, `aktion` (eintragen, verwerfen,
 wiederherstellen), `werte` und `trotzdem` setzt die Entscheidung um; Rückfragen zum km-Stand kommen als
 `{"ok": false, "frage": true, "fehler": "…"}`. Der Assistent zeigt so jede peBs-Integration an, die diese beiden
-Dienste anbietet.
+Dienste anbietet. Gruppe `luecken` (ab 1.19.0): Einträge „Fehlt eine Tankung …?“ mit den Aktionen `zahlung:<Buchung>`
+(Abbuchung nachtragen), `nachtragen` (mit `betrag` oder `liter`, `datum`), `aus`, `stimmt` und – unter `verworfen` – `neu`.
 
 ## Daten und Datenschutz
 

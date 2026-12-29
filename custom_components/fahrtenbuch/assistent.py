@@ -44,6 +44,7 @@ _LOGGER = logging.getLogger(__name__)
 
 GRUPPE_BELEGE = "tankbelege"
 GRUPPE_ZAHLUNGEN = "tankzahlungen"
+GRUPPE_LUECKEN = "luecken"  # ab 1.19.0: Zeiträume, in denen vermutlich ein Tankbeleg fehlt
 REGEL_VORSCHLAG = "regel:"  # Kennung eines Vorschlags: regel:<Empfänger normiert>
 REGEL_IST = "regel-ist:"  # Kennung einer angelegten Regel
 
@@ -157,7 +158,10 @@ class Entscheidungen:
         lage = await self._lage()
         tb = self.kern.tankbelege
         paperless = tb is not None and tb.paperless() is not None
-        anzahl = {GRUPPE_BELEGE: len(lage["belege"]), GRUPPE_ZAHLUNGEN: len(lage["offen"])}
+        tankungen = self._ausgewertet()
+        luecken = [t for t in reversed(tankungen) if (t.get("luecke") or {}).get("status") == "offen"]
+        anzahl = {GRUPPE_BELEGE: len(lage["belege"]), GRUPPE_ZAHLUNGEN: len(lage["offen"]),
+                  GRUPPE_LUECKEN: len(luecken)}
         aus: dict[str, Any] = {
             "ok": True,
             "name": "Fahrtenbuch",
@@ -209,6 +213,27 @@ class Entscheidungen:
                 gruppe["verworfen"] = [self._regel_eintrag(r, lage) for r in self.regeln] + [
                     self._zahlung_eintrag(b, letzt, verworfen=True, regel=lage["per_regel"].get(str(b["id"])))
                     for b in lage["verworfen"]]
+            gruppen.append(gruppe)
+        entschieden = [t for t in reversed(tankungen)
+                       if t.get("luecke_stimmt") or (t.get("luecke") or {}).get("status") == "aus"]
+        if luecken or entschieden:
+            gruppe = {
+                "key": GRUPPE_LUECKEN,
+                "titel": "Fehlt ein Tankbeleg?",
+                "kurz": "Fehlende Tankbelege",
+                "icon": "mdi:gas-station-off-outline",
+                "text": (f"Zwischen zwei Volltankungen des {self.kern.name_v} passen die getankten Liter nicht zu den "
+                         f"gefahrenen Kilometern (Verbrauch unter {_z(logik.LUECKE_ANTEIL * 100, 0)} % des üblichen).\n"
+                         f"Bis du entscheidest, zählt der Zeitraum nicht im Verbrauch und in den Kosten je 100 km.\n"
+                         f"Eine Abbuchung nachtragen: Die Liter rechnet das Fahrtenbuch aus Betrag und Literpreis der "
+                         f"Tankungen davor und danach, ein km-Stand ist nicht nötig.\n"
+                         f"„Zeitraum nicht mitrechnen“ lässt ihn dauerhaft weg, gerechnet wird ab der letzten "
+                         f"Volltankung neu. „Stimmt so“ zählt ihn mit."),
+                "leer": "Liter und Kilometer passen zusammen.",
+                "eintraege": [self._luecke_eintrag(t, tankungen, lage) for t in luecken],
+            }
+            if mit_verworfen:
+                gruppe["verworfen"] = [self._luecke_erledigt(t) for t in entschieden]
             gruppen.append(gruppe)
         aus["gruppen"] = gruppen
         return aus
@@ -365,6 +390,175 @@ class Entscheidungen:
         ]
         return eintrag
 
+    # ------------------------------------------------------------ Fehlt ein Tankbeleg? (ab 1.19.0)
+
+    def _ausgewertet(self) -> list[dict[str, Any]]:
+        return logik._tankungen_auswerten(self.kern._annahme_l100())
+
+    def _literpreis(self, t: dict[str, Any], tankungen: list[dict[str, Any]]) -> float:
+        """Mittel aus dem Literpreis der Volltankung davor und der Tankung am Ende des Zeitraums."""
+        i = next((n for n, x in enumerate(tankungen) if x["id"] == t["id"]), 0)
+        davor = next((x for x in reversed(tankungen[:i]) if x.get("voll", True)), None)
+        preise = [p for x in (davor, t) if x is not None and (p := konto.zahl(x.get("preis_l"))) and p > 0]
+        return sum(preise) / len(preise) if preise else self.kern._benzinpreis()
+
+    def _luecke_zahlungen(self, t: dict[str, Any], tankungen: list[dict[str, Any]], lage: dict[str, Any]
+                          ) -> list[dict[str, Any]]:
+        """Abbuchungen im Zeitraum, die die fehlende Tankung sein können – auch von Hand verworfene, die beste zuerst."""
+        lk = t["luecke"]
+        von, bis = konto.tag(lk["von"]), konto.tag(lk["bis"])
+        if von is None or bis is None:
+            return []
+        preis = self._literpreis(t, tankungen)
+        passend = []
+        for b in lage["offen"] + [x for x in lage["verworfen"] if str(x["id"]) not in lage["per_regel"]]:
+            tag = konto.tag(b.get("datum"))
+            if tag is None or not von <= tag <= bis + datetime.timedelta(days=konto.TAGE_TOLERANZ):
+                continue
+            liter = konto.betrag_von(b) / preis
+            l100 = (lk["liter"] + liter) / lk["km"] * 100
+            if lk["soll"] and l100 > lk["soll"] * 1.4:
+                continue
+            passend.append({"b": b, "liter": round(liter, 2), "preis": preis, "l100": l100})
+        return sorted(passend, key=lambda p: abs(p["l100"] - (lk["soll"] or p["l100"])))[:3]
+
+    def _luecke_eintrag(self, t: dict[str, Any], tankungen: list[dict[str, Any]], lage: dict[str, Any]
+                        ) -> dict[str, Any]:
+        lk = t["luecke"]
+        zahlungen = self._luecke_zahlungen(t, tankungen, lage)
+        weg = {str(b["id"]) for b in lage["verworfen"]}
+        zeilen = [f"Üblich sind rund {_z(lk['soll'], 1)} l/100 km – es fehlen etwa {_z(lk['fehlt'], 0)} l."]
+        for p in zahlungen:
+            b = p["b"]
+            zeilen.append(f"Passt vielleicht: {b.get('gegenpartei') or 'Abbuchung'}, {_eur(konto.betrag_von(b))} am "
+                          f"{logik._datum_de(b.get('datum'))}{' (' + str(b.get('konto')) + ')' if b.get('konto') else ''}"
+                          f"{', bisher als „Kein Tankbeleg“ verworfen' if str(b['id']) in weg else ''} – etwa "
+                          f"{_z(p['liter'], 0)} l, damit {_z(p['l100'], 1)} l/100 km.")
+        return {
+            "id": str(t["id"]),
+            "datum": str(t.get("datum") or ""),
+            "titel": f"Fehlt eine Tankung zwischen {logik._datum_de(lk['von'])} und {logik._datum_de(lk['bis'])}?",
+            "unter": f"{logik._tsd(lk['km'])} km mit nur {_z(lk['liter'], 2)} l – das wären {_z(lk['l100'], 1)} l/100 km",
+            "betrag": None,
+            "hinweis": "\n".join(zeilen),
+            "bezuege": [f"buchung:{p['b']['id']}" for p in zahlungen],
+            "felder": [
+                {"key": "betrag", "name": "Betrag", "typ": "zahl", "einheit": "€", "schritt": 0.01, "min": 0, "max": 500,
+                 "hinweis": "Betrag oder Liter genügt"},
+                {"key": "liter", "name": "Liter", "typ": "zahl", "einheit": "l", "schritt": 0.01, "min": 0, "max": 200},
+                {"key": "datum", "name": "Datum", "typ": "datum", "wert": "", "hinweis": "ungefähr reicht"},
+            ],
+            "aktionen": [
+                *({"key": f"zahlung:{p['b']['id']}", "icon": "mdi:bank-check", "haupt": i == 0,
+                   "name": f"{_eur(konto.betrag_von(p['b']))} vom {logik._datum_de(p['b'].get('datum'))} nachtragen"}
+                  for i, p in enumerate(zahlungen)),
+                {"key": "nachtragen", "name": "Ohne Beleg nachtragen …", "icon": "mdi:gas-station", "formular": True},
+                {"key": "aus", "name": "Zeitraum nicht mitrechnen", "icon": "mdi:calendar-remove-outline"},
+                {"key": "stimmt", "name": "Stimmt so", "icon": "mdi:check"},
+            ],
+        }
+
+    @staticmethod
+    def _luecke_erledigt(t: dict[str, Any]) -> dict[str, Any]:
+        lk = t.get("luecke") or {"von": t.get("intervall_von"), "bis": t.get("datum"), "km": t.get("intervall_km"),
+                                 "l100": t.get("l100")}
+        return {
+            "id": str(t["id"]),
+            "datum": str(t.get("datum") or ""),
+            "titel": f"{logik._datum_de(lk['von'])} bis {logik._datum_de(lk['bis'])}: "
+                     f"{'nicht mitgerechnet' if t.get('luecke') else 'stimmt so'}",
+            "unter": f"{logik._tsd(lk['km'])} km · {_z(lk['l100'], 1)} l/100 km",
+            "betrag": None,
+            "aktionen": [{"key": "neu", "name": "Neu entscheiden", "icon": "mdi:undo"}],
+        }
+
+    async def _luecke(self, tid: str, aktion: str, werte: dict[str, Any]) -> dict[str, Any]:
+        tankungen = self._ausgewertet()
+        t = next((x for x in tankungen if str(x["id"]) == tid), None)
+        roh = logik._finden("tankung", tid)
+        if t is None or roh is None:
+            return {"ok": False, "fehler": "Die Tankung gibt es nicht mehr."}
+        if aktion == "neu":
+            if roh.pop("luecke_wahl", None) is None:
+                return {"ok": False, "fehler": "Zu diesem Zeitraum gibt es keine Entscheidung."}
+            await self.kern._nach_aenderung()
+            return {"ok": True, "text": "Entscheidung zurückgenommen – der Zeitraum wird neu geprüft."}
+        lk = t.get("luecke") or {}
+        if lk.get("status") != "offen":
+            return {"ok": False, "fehler": "Dieser Zeitraum ist schon geklärt."}
+        if aktion in ("aus", "stimmt"):
+            roh["luecke_wahl"] = {"art": aktion, "km": lk["km"], "liter": lk["liter"]}
+            await self.kern._nach_aenderung()
+            return {"ok": True, "text": "Der Zeitraum zählt nicht mehr mit – gerechnet wird ab der Volltankung vom "
+                                        f"{logik._datum_de(lk['bis'])} neu." if aktion == "aus" else
+                                        "Gut – der Zeitraum zählt so mit."}
+        preis = self._literpreis(t, tankungen)
+        if aktion.startswith("zahlung:"):
+            lage = await self._lage()
+            bid = aktion.removeprefix("zahlung:")
+            p = next((x for x in self._luecke_zahlungen(t, tankungen, lage) if str(x["b"]["id"]) == bid), None)
+            if p is None:
+                return {"ok": False, "fehler": "Diese Abbuchung passt nicht mehr zum Zeitraum."}
+            b = p["b"]
+            betrag, liter, geschaetzt = konto.betrag_von(b), p["liter"], True
+            datum, notiz = str(b.get("datum") or "")[:10], str(b.get("gegenpartei") or "")
+        elif aktion == "nachtragen":
+            betrag, liter = konto.zahl(werte.get("betrag")) or 0.0, konto.zahl(werte.get("liter")) or 0.0
+            if betrag <= 0 and liter <= 0:
+                return {"ok": False, "fehler": "Bitte den Betrag oder die Liter angeben (ungefähr reicht). Weißt du "
+                                              "beides nicht, nimm „Zeitraum nicht mitrechnen“."}
+            geschaetzt = betrag <= 0 or liter <= 0
+            if liter <= 0:
+                liter = betrag / preis
+            elif betrag <= 0:
+                betrag = liter * preis
+            von, bis = konto.tag(lk["von"]), konto.tag(lk["bis"])
+            tag = konto.tag(werte.get("datum")) or von + (bis - von) / 2
+            if not von <= tag <= bis:
+                return {"ok": False, "fehler": f"Das Datum muss zwischen {logik._datum_de(lk['von'])} und "
+                                              f"{logik._datum_de(lk['bis'])} liegen."}
+            datum, notiz = tag.isoformat(), ""
+        else:
+            return {"ok": False, "fehler": f"Unbekannte Aktion „{aktion}“."}
+        neu = {
+            "id": logik._neue_id("t", datum + "T12:00:00", logik._DB["tankungen"]),
+            "datum": datum, "km": self._km_schaetzen(t, tankungen, datum), "liter": round(liter, 2),
+            "preis_l": round(betrag / liter, 3), "eur": round(betrag, 2),
+            # als Teilbetankung: Die Liter zählen im Zeitraum mit, ohne dass es einen echten km-Stand braucht
+            "voll": False, "notiz": " · ".join(x for x in (notiz, "ohne Beleg nachgetragen") if x),
+            "preis_quelle": "geschätzt" if geschaetzt else "eingetragen", "km_geschaetzt": True,
+        }
+        if geschaetzt:
+            neu["geschaetzt"] = True
+        logik._DB["tankungen"].append(neu)
+        await self.kern._nach_aenderung()
+        if aktion.startswith("zahlung:"):
+            s = konto.schluessel(b)
+            self.verworfen = [v for v in self.verworfen if v.get("id") != str(b["id"]) and v.get("schluessel") != s]
+            await self._speichern()
+        jetzt = next(x for x in self._ausgewertet() if str(x["id"]) == tid)
+        danach = (f"Der Zeitraum kommt damit auf {_z(jetzt['l100'], 1)} l/100 km und zählt wieder mit."
+                  if jetzt.get("l100") is not None else "Es fehlen noch immer Liter – der Zeitraum bleibt offen.")
+        return {"ok": True, "id": neu["id"], "text": f"Nachgetragen: {_z(liter, 2)} l, {_eur(betrag)}. {danach}"}
+
+    @staticmethod
+    def _km_schaetzen(t: dict[str, Any], tankungen: list[dict[str, Any]], datum: str) -> int:
+        """km-Stand nach dem Tag zwischen den beiden Tankungen darum herum – nur zum Einsortieren."""
+        tag = konto.tag(datum)
+        i = next(n for n, x in enumerate(tankungen) if x["id"] == t["id"])
+        start = next(n for n in range(i - 1, -1, -1) if tankungen[n].get("voll", True))
+        davor, danach = tankungen[start], t
+        for x in tankungen[start + 1:i]:
+            if konto.tag(x.get("datum")) <= tag:
+                davor = x
+            else:
+                danach = x
+                break
+        a, b = int(davor["km"]), int(danach["km"])
+        t0, t1 = konto.tag(davor.get("datum")), konto.tag(danach.get("datum"))
+        teil = (tag - t0).days / (t1 - t0).days if t1 > t0 else 0.5
+        return min(max(a + 1, round(a + (b - a) * min(max(teil, 0.0), 1.0))), max(b - 1, a))
+
     # ------------------------------------------------------------ Entscheiden
 
     async def entscheiden(self, d: dict[str, Any]) -> dict[str, Any]:
@@ -383,6 +577,8 @@ class Entscheidungen:
             return await self._beleg(eid, aktion, werte, trotzdem)
         if gruppe == GRUPPE_ZAHLUNGEN:
             return await self._zahlung(eid, aktion, werte, trotzdem)
+        if gruppe == GRUPPE_LUECKEN:  # ab 1.19.0
+            return await self._luecke(eid, aktion, werte)
         return {"ok": False, "fehler": f"Unbekannte Gruppe „{gruppe}“."}
 
     async def _beleg(self, bid: str, aktion: str, werte: dict[str, Any], trotzdem: bool) -> dict[str, Any]:
@@ -407,6 +603,12 @@ class Entscheidungen:
                 await tb.verwerfen([bid])
                 return {"ok": True, "text": "War doppelt – der Beleg ist heraus, die Tankung bleibt, wie sie ist."}
             t["beleg"] = bid
+            w = v.get("werte") or {}
+            if t.get("geschaetzt") and konto.zahl(w.get("liter")):  # ab 1.19.0: echte Liter statt der geschätzten
+                t["liter"] = round(float(w["liter"]), 2)
+                t["preis_l"] = round(konto.zahl(w.get("preis_l")) or t["eur"] / t["liter"], 3)
+                t["preis_quelle"] = "eingetragen"
+                t.pop("geschaetzt", None)
             await self.kern._nach_aenderung()
             tb._melden()
             return {"ok": True, "text": f"Beleg an die Tankung vom {logik._datum_de(t.get('datum'))} gehängt."}

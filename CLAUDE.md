@@ -22,6 +22,7 @@ zum Suchen mit `grep`. Kommt eine Funktion dazu oder zieht sie um, Überblick un
 | Zündung „geparkt“ und DC-Laden aus den Zustandswerten erkennen | `logik.py`, `kern.py`, `const.py` | `_geparkt`, `_ist_dc`, `AUS`, `OPT_AUS` |
 | Ablauf, Speichern, Dienste, Nachtragen aus dem Verlauf | `kern.py` | `FahrtenbuchKern`, `_erstimport`, `_nach_aenderung` |
 | Tankungen und ihre Auswertung | `logik.py` | `_tankungen_auswerten` |
+| Fehlt ein Tankbeleg? (Gruppe „luecken“) | `logik.py`, `assistent.py`, Karte | `_luecken`, `_luecke_eintrag`, `_luecke`, `_km_schaetzen`, `lueckenVon` |
 | Ladeorte und Preise je Ort | `logik.py` | `_ort_von`, `_ortpreis`, `_ort_anlegen` |
 | Tankbeleg hochladen, Paperless, Suche nach neuen Belegen | `tankbelege_ablauf.py` | `Tankbelege`, `hochladen`, `suchen`, `_passende_tankung`, `_zu_alt` |
 | Werte aus dem Text eines Tankbelegs, was als Tankbeleg zählt | `tankbelege.py` | `werte_lesen`, `_dreiklang`, `_tankung_moeglich`, `_rabatt` |
@@ -81,6 +82,24 @@ Tests: `python -m pytest -q tests`.
   `abgelehnt`. Gespeichert in `kontoabgleich.json` (`verworfen`, `regeln`, `ausnahmen`, `abgelehnt`; von Buchungen nur
   Kennung und Prüfsumme). Felder der Einträge: README, „Entscheidungen im peBs Assistent“.
 - Öffentliches Repo: keine echten Beträge, Tankstellen, Konten oder Buchungstexte in Tests und Commits.
+
+## Fehlt ein Tankbeleg? (ab 1.19.0)
+
+- Wunsch des Nutzers (29.12.2026): Wurde getankt, ohne den Beleg aufzuheben, sind Verbrauch und Kosten je 100 km viel zu
+  niedrig – das soll an Kilometern und Litern auffallen und den Schnitt nicht verfälschen.
+- Erkennen: `logik._luecken` am Ende von `_tankungen_auswerten(annahme)`. Verbrauch eines Zeitraums (Volltankung bis
+  Volltankung) unter `LUECKE_ANTEIL` (70 %) des üblichen (Median der anderen Zeiträume, gibt es keine: angenommener
+  Verbrauch) und mindestens `LUECKE_MIN_L` (10) Liter zu wenig. Dann trägt die Tankung am Ende `luecke` (status offen|aus,
+  km, liter, l100, soll, fehlt, von, bis), und `l100`, `eur100`, `intervall_*` sind leer – alle Summen lassen ihn weg.
+- Entscheiden: Gruppe `luecken` in `assistent_offen` (Assistent und peBs Menü-Zahlen zeigen und zählen sie ohne Änderung
+  dort). `aus`/`stimmt` stehen als `luecke_wahl` an der Tankung mit km und Litern des Zeitraums: Ändert sich eins davon,
+  gilt die Wahl nicht mehr. `neu` nimmt sie zurück.
+- Nachtragen legt eine Teilbetankung (`voll: false`) mit geschätztem km-Stand an (`km_geschaetzt`; `geschaetzt`, wenn auch
+  Liter oder Betrag geschätzt sind): Bei der Volltank-Methode zählen nur die Liter, der km-Stand dient dem Einsortieren und
+  zählt weder bei „+km“ noch bei der Rückfrage zum km-Stand. Vorgeschlagen werden Abbuchungen im Zeitraum, auch von Hand
+  verworfene, aber keine per Regel verworfenen. Kommt der Beleg später, fragt `aehnliche_tankung` (gleicher Betrag, bis 4
+  Tage), „Ja“ übernimmt die echten Liter.
+- Tests: `tests/test_luecken.py`.
 
 ## Was als Tankbeleg zählt (ab 1.13.1 und 1.13.2)
 

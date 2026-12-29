@@ -426,6 +426,9 @@ class Tankbelege:
                 abstand = abs((datetime.date.fromisoformat(str(t.get("datum"))[:10]) - tag).days)
             except ValueError:
                 continue
+            # ab 1.19.0: aus einer Abbuchung nachgetragene Tankung – die Buchung kommt oft ein paar Tage später
+            if t.get("geschaetzt") and betrag and abstand <= 4 and abs(logik._zahl(t.get("eur"), 0) - betrag) < 0.011:
+                return t
             if abstand <= 1 and ((betrag and abs(logik._zahl(t.get("eur"), 0) - betrag) < 0.011)
                                  or (liter and abs(logik._zahl(t.get("liter"), 0) - liter) < 0.021)):
                 return t

@@ -255,6 +255,7 @@ class FahrtenbuchKern:
             "strompreis": self._strompreis(),
             "benzinpreis": self._benzinpreis(),
             "zl": self._zonen_liste(),
+            "annahme": self._annahme_l100(),  # für „Fehlt ein Tankbeleg?“
         }
 
     # ------------------------------------------------------------ Start und Ende
@@ -853,6 +854,8 @@ class FahrtenbuchKern:
             andere = [t for t in logik._DB["tankungen"] if alt is None or t.get("id") != alt.get("id")]
             if not _wahr(d.get("trotzdem", False)):
                 for t in andere:
+                    if t.get("km_geschaetzt"):  # ohne Beleg nachgetragen: der km-Stand ist nur geschätzt
+                        continue
                     if t.get("datum", "") < datum and int(t.get("km", 0)) > k:
                         return {
                             "ok": False,
@@ -894,6 +897,10 @@ class FahrtenbuchKern:
             if beleg:
                 eintrag["beleg"] = beleg
             if alt is not None:
+                if abs(logik._zahl(alt.get("liter"), 0) - eintrag["liter"]) > 0.004:
+                    alt.pop("geschaetzt", None)
+                if int(alt.get("km") or 0) != k:
+                    alt.pop("km_geschaetzt", None)
                 alt.update(eintrag)
                 if beleg == "":
                     alt.pop("beleg", None)
@@ -911,7 +918,7 @@ class FahrtenbuchKern:
                 await self.tankbelege.aufraeumen()
         except Exception as err:  # noqa: BLE001
             return antwort_fehler("Tankung nicht gespeichert: " + str(err))
-        t = [x for x in logik._tankungen_auswerten() if x["id"] == neue_id]
+        t = [x for x in logik._tankungen_auswerten(self._annahme_l100()) if x["id"] == neue_id]
         return {"ok": True, "id": neue_id, "tankung": logik._aus_tankung(t[0]) if t else None}
 
     async def aendern(self, d: dict[str, Any]) -> dict[str, Any]:

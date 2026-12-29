@@ -481,7 +481,7 @@
       "fields": {
         "gruppe": {
           "name": "Gruppe",
-          "description": "tankbelege oder tankzahlungen."
+          "description": "tankbelege, tankzahlungen oder luecken (fehlt ein Tankbeleg?)."
         },
         "id": {
           "name": "Kennung",

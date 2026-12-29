@@ -27,7 +27,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.18.3";
+const FBK_VERSION = "1.19.0";
 const FBK_HERKUNFT = "peBs Fahrtenbuch";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -423,6 +423,7 @@ export function hilfeAllgemeinHtml(m) {
     `Die Kacheln oben vergleichen beide Autos je 100 km im gewählten Monat (mit ‹ › wechseln); antippen springt in den passenden Tab. „≈“ heißt geschätzt bzw. angenommen.`,
     `Strom kostet zuhause deinen Strompreis, Sonnenstrom den eigenen Wert aus den Einstellungen (Standard 8 ct, die entgangene Einspeisevergütung)${firma ? `, bei „${firma}“ nichts` : ""}; unterwegs zählt der gemerkte oder eingetragene Preis. Eine Fahrt kostet so viel, wie der Strom im Akku im Schnitt gekostet hat.`,
     `Beim ${v} rechnet das Fahrtenbuch nach der Volltank-Methode. Bis zwei Volltankungen da sind, nimmt der Vergleich einen angenommenen Verbrauch.`,
+    `<b>Fehlender Tankbeleg</b> (neu in 1.19): Passen beim ${v} die Liter nicht zu den gefahrenen Kilometern, fragt das Fahrtenbuch nach und lässt den Zeitraum so lange aus dem Schnitt. Mehr dazu im Tab „Tanken“ unter „So funktioniert\'s“.`,
     `Fehlt etwas, etwa nach einem Ausfall: Einstellungen → „Aus dem Verlauf nachtragen“ sucht in den letzten 10 Tagen nach fehlenden Fahrten und Ladungen.`,
     `Alles liegt nur in deinem Home Assistant (mit täglicher Sicherung für 14 Tage). Adressen über OpenStreetMap gibt es nur, wenn du sie in den Einstellungen einschaltest.`,
     `<b>Speichern:</b> Der Knopf in der Maske blinkt „Wird gespeichert …“. Danach schließt sich die Maske und die Karte meldet, was gespeichert ist – klappt es nicht, bleibt sie offen, der Knopf zeigt rot „✗ Nicht gespeichert“ und der Grund steht in der Maske.`,
@@ -451,11 +452,13 @@ export function hilfeTabHtml(m) {
     `Neue Tankbelege (auch E-Belege der Tankstellen-App, alle 20 Minuten aus Paperless) und Tankzahlungen laut peBs Kontoauszüge ohne passende Tankung stehen hier nur als Hinweis. Antippen springt in den peBs Assistent: Dort trägst du sie ein oder verwirfst sie („Kein Tankbeleg“, z. B. Waschanlage oder anderes Auto) – oben im Assistenten geht es wieder hierher zurück.`,
     `Als Tankbeleg zählt ein Dokument aus Paperless nur, wenn Liter × €/l den Betrag ergibt und „l“ an der Menge oder „€/l“ am Preis steht – Lohnabrechnungen (Faktor 1,000), Kassenbons mit „kg x €/kg“ oder Ladebelege mit kWh zählen nicht. Belege, die älter als 60 Tage sind, hängt es nur an eine passende Tankung – eine neue Tankung schlägt es dafür nicht vor.`,
     `Mehrere kleine Zahlungen an dieselbe Stelle (Waschanlage, Shop)? Dann schlägt das Fahrtenbuch im Assistenten eine Regel vor: Zahlungen an diesen Empfänger bis zu einem Betrag gelten künftig von selbst als „Kein Tankbeleg“. Regeln stehen dort unter „Verworfen“ zum Löschen.`,
+    `<b>Fehlt ein Tankbeleg?</b> (neu in 1.19) Zwischen zwei Volltankungen vergleicht das Fahrtenbuch Liter und Kilometer. Liegt der Verbrauch unter 70 % des üblichen und fehlen mindestens 10 Liter, wurde vermutlich eine Tankung vergessen. Der Zeitraum zählt dann vorerst nicht im Verbrauch und in den €/100 km. Du entscheidest: eine passende Abbuchung aus peBs Kontoauszüge nachtragen (die Liter werden aus Betrag und Literpreis geschätzt, ein km-Stand ist nicht nötig), ohne Beleg mit Betrag oder Litern nachtragen, „Zeitraum nicht mitrechnen“ oder „Stimmt so“. Taucht der Beleg später auf, fragt der Assistent „Ist das doppelt?“ – „Ja“ übernimmt die echten Liter. „€/100 km“ sind die Kosten je 100 km, nicht je Liter.`,
     `Eine Tankung antippen öffnet die Maske zum Ändern. Einen Beleg dazu lädst du dort über den Assistenten hoch – passen Liter und Tag, hängt das Fahrtenbuch ihn selbst an. Gespeicherte Tankungen ändert das Fahrtenbuch nie selbst.`,
   ]);
   if (m.tab === "tanken") return hilfeHtml(m, "tanken", titel, [
     `„Tanken“ öffnet die Maske für den ${v}: Datum, km-Stand, Liter und Preis. Ab der zweiten Volltankung steht hier der Verbrauch.`,
     `Beleg: „Foto vom Beleg“ oder „Bild oder PDF“. Mit Paperless-ngx wird er dort abgelegt, Liter, €/l und Betrag werden gelesen und eingetragen. Gespeicherte Tankungen ändert das Fahrtenbuch nie selbst – beim Bearbeiten gibt es dafür „Werte übernehmen“.`,
+    `<b>Fehlt ein Tankbeleg?</b> (neu in 1.19) Zwischen zwei Volltankungen vergleicht das Fahrtenbuch Liter und Kilometer. Liegt der Verbrauch unter 70 % des üblichen und fehlen mindestens 10 Liter, wurde vermutlich eine Tankung vergessen. Der Zeitraum zählt dann vorerst nicht im Verbrauch und in den €/100 km. Du entscheidest: eine passende Abbuchung aus peBs Kontoauszüge nachtragen (die Liter werden aus Betrag und Literpreis geschätzt, ein km-Stand ist nicht nötig), ohne Beleg mit Betrag oder Litern nachtragen, „Zeitraum nicht mitrechnen“ oder „Stimmt so“. Taucht der Beleg später auf, fragt der Assistent „Ist das doppelt?“ – „Ja“ übernimmt die echten Liter. „€/100 km“ sind die Kosten je 100 km, nicht je Liter.`,
     `Neue Tankbelege in Paperless (z. B. E-Belege der Tankstellen-App) prüft es alle 20 Minuten: Passt einer zu einer Tankung ohne Beleg, hängt er dort; sonst steht er hier als Vorschlag – antippen, km-Stand eintragen, speichern. Verwerfen lässt er sich auch (in Paperless bleibt er).`,
     `Als Tankbeleg zählt ein Dokument aus Paperless nur, wenn Liter × €/l den Betrag ergibt und „l“ an der Menge oder „€/l“ am Preis steht – Lohnabrechnungen (Faktor 1,000), Kassenbons mit „kg x €/kg“ oder Ladebelege mit kWh zählen nicht. Belege, die älter als 60 Tage sind, hängt es nur an eine passende Tankung – eine neue Tankung schlägt es dafür nicht vor.`,
     m.konto ? `Tankzahlungen laut peBs Kontoauszüge aus den letzten 60 Tagen ohne passende Tankung stehen oben: antippen zum Eintragen, ✕ = kein Tankbeleg (z. B. Waschanlage oder anderes Auto). Gespeichert wird von den Kontodaten nur, was du verworfen hast.` : "",
@@ -495,7 +498,7 @@ export function kachelnHtml(m) {
   const a = astraWerte(d, m.annahme);
   const am = d.summe_monat.astra || {};
   const aSub =
-    a.art === "monat" ? `${km(am.km)} · ${am.tankungen} Tankung${am.tankungen === 1 ? "" : "en"}`
+    a.art === "monat" ? `${km(am.km)} · ${am.tankungen} Tankung${am.tankungen === 1 ? "" : "en"}${am.luecken_km ? ` · ${km(am.luecken_km)} nicht mitgerechnet` : ""}`
       : a.art === "gesamt" ? "gesamt"
         : a.art === "annahme" ? "angenommener Verbrauch"
           : "noch keine Tankung";
@@ -601,17 +604,19 @@ export function ladenHtml(m) {
 
 export function tankungZeileHtml(t) {
   const d = String(t.datum || "");
-  const z2 = [km(t.km_stand)];
+  const z2 = [`${t.km_geschaetzt ? "≈" : ""}${km(t.km_stand)}`];
   if (istZahl(t.km_seit)) z2.push(`+${zahl(t.km_seit, 0)} km`);
   let z3;
   if (istZahl(t.l100)) z3 = `${zahl(t.l100, 1)}${NB}l/100${NB}km · ${zahl(t.eur100, 2)}${NB}€/100${NB}km`;
+  else if (t.luecke) z3 = t.luecke.status === "aus" ? `Zeitraum nicht mitgerechnet (${zahl(t.luecke.l100, 1)}${NB}l/100${NB}km – Tankung fehlt)` : `Fehlt ein Tankbeleg? Nur ${zahl(t.luecke.l100, 1)}${NB}l/100${NB}km – zählt vorerst nicht mit`;
+  else if (t.km_geschaetzt) z3 = `ohne Beleg nachgetragen – ${t.geschaetzt ? "Liter und km-Stand" : "km-Stand"} geschätzt`;
   else z3 = t.voll ? "Verbrauch ab der nächsten Volltankung" : "Teilbetankung – zählt bei der nächsten Volltankung mit";
   return `<div class="z" data-a="tankung" data-id="${esc(t.id)}" role="button" tabindex="0">
   <div class="zt"><b>${esc(d.slice(8, 10))}.${esc(d.slice(5, 7))}.</b><span>${esc(d.slice(0, 4))}</span></div>
   <div class="zm">
-    <div class="z1"><span class="weg">${esc(`${zahl(t.liter, 2)} l · ${zahl(t.preis_l, 3)}${NB}€/l`)}</span>${t.voll ? "" : `<span class="badge">Teil</span>`}</div>
+    <div class="z1"><span class="weg">${esc(`${t.geschaetzt ? "≈" : ""}${zahl(t.liter, 2)} l · ${t.geschaetzt ? "≈" : ""}${zahl(t.preis_l, 3)}${NB}€/l`)}</span>${t.voll ? "" : `<span class="badge">Teil</span>`}</div>
     <div class="z2"><span>${esc(z2.join(" · "))}</span>${t.beleg ? icon("mdi:receipt-text-outline") : ""}${t.notiz ? icon("mdi:note-text-outline") : ""}</div>
-    <div class="z3">${esc(z3)}</div>
+    <div class="z3${t.luecke && t.luecke.status === "offen" ? " luecke" : ""}">${esc(z3)}</div>
   </div>
   <div class="zr">${esc(eur(t.eur))}</div>
 </div>`;
@@ -642,9 +647,20 @@ export function sprungHtml(a, ic, text, art = "") {
   return `<div class="vorschlaege sprung${art ? " " + art : ""}" data-a="${a}" role="button" tabindex="0"><div class="v-kopf">${icon(ic)}<span>${esc(text)}</span>${icon("mdi:chevron-right", "sprung-pfeil")}</div></div>`;
 }
 
-// Zahl offener Einträge im Tab „Tanken“ (Belege ohne Tankung und Tankzahlungen ohne Eintrag)
+// Ab 1.19.0: Zeiträume, in denen vermutlich ein Tankbeleg fehlt (Liter passen nicht zu den Kilometern)
+export function lueckenVon(daten) {
+  return ((daten && daten.tankungen) || []).filter((t) => t.luecke && t.luecke.status === "offen");
+}
+
+// Ohne peBs Assistent wird gleich hier entschieden: Frage, Hinweis und Knöpfe aus fahrtenbuch.assistent_offen
+export function lueckeHtml(e) {
+  const kn = (e.aktionen || []).map((x) => `<button class="link-knopf" data-a="luecke" data-id="${esc(e.id)}" data-v="${esc(x.key)}">${esc(x.name)}</button>`).join("");
+  return `<div class="vorschlaege"><div class="v-kopf">${icon("mdi:gas-station-off-outline")}<span>${esc(e.titel)}</span></div><div class="klein">${esc(e.unter)}<br>${esc(e.hinweis).replace(/\n/g, "<br>")}</div><div class="l-knoepfe">${kn}</div></div>`;
+}
+
+// Zahl offener Einträge im Tab „Tanken“ (Belege ohne Tankung, Tankzahlungen ohne Eintrag, fehlende Tankbelege)
 export function tankenOffen(m) {
-  return vorschlaegeVon(m.daten).length + (m.konto ? Number(m.konto.anzahl) || 0 : 0);
+  return vorschlaegeVon(m.daten).length + (m.konto ? Number(m.konto.anzahl) || 0 : 0) + lueckenVon(m.daten).length;
 }
 
 // Vorschlag: Beleg ohne Tankung (aus Paperless oder hochgeladen, aber nicht gespeichert)
@@ -684,6 +700,11 @@ export function tankenHtml(m) {
     const titel = kz === 1 ? "Eine Tankzahlung" : `${kz} Tankzahlungen`;
     if (a) html += sprungHtml("assistent-zahlungen", "mdi:bank-outline", `${titel} laut Konto ohne Eintrag (letzte 60 Tage) – antippen zum Entscheiden`, "konto");
     else if (m.konto.eintraege) html += `<details class="vorschlaege konto"><summary class="v-kopf">${icon("mdi:bank-outline")}<span>${esc(titel)} laut Konto ohne Eintrag (letzte 60 Tage) – antippen zum Eintragen</span></summary>${m.konto.eintraege.map(kontoZeileHtml).join("")}<div class="klein">Aus „peBs Kontoauszüge“. Getankt für ein anderes Auto, Waschanlage oder Shop? ✕ = kein Tankbeleg – die Zahlung verschwindet von hier.</div></details>`;
+  }
+  const luecken = lueckenVon(d);
+  if (luecken.length) {
+    if (a) html += sprungHtml("assistent-luecken", "mdi:gas-station-off-outline", `${luecken.length === 1 ? "Hier fehlt vermutlich ein Tankbeleg" : `${luecken.length} Tankbelege fehlen vermutlich`} – antippen zum Entscheiden`);
+    else html += (m.luecken || []).map(lueckeHtml).join("");
   }
   if (!liste.length) {
     const wie = a ? "Beim Tanken „+ Tanken“ antippen und den Beleg fotografieren" : "Beim Tanken Liter, km-Stand und Preis eintragen";
@@ -1341,6 +1362,8 @@ ha-card { padding: 10px 12px 10px; }
 .z2 ha-icon { --mdc-icon-size: 15px; }
 .zr { font-weight: 600; white-space: nowrap; text-align: right; padding-top: 1px; }
 .chip { font-size: .92em; padding: 0 8px; border-radius: 10px; background: rgba(127,127,127,.18); color: var(--primary-text-color); white-space: nowrap; }
+.z3.luecke { color: var(--warning-color, #ff9800); font-weight: 500; }
+.vorschlaege .l-knoepfe { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 4px 4px 8px; }
 .badge { display: inline-flex; align-items: center; gap: 2px; font-size: .74em; padding: 1px 7px; border-radius: 9px; background: rgba(127,127,127,.18); color: var(--primary-text-color); white-space: nowrap; font-weight: 500; flex: none; }
 .badge ha-icon { --mdc-icon-size: 13px; }
 .badge.warn { background: rgba(250,178,25,.3); }
@@ -3845,6 +3868,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         offen: this._offen || (st ? "" : (this._daten && this._daten.offen) || ""),
         annahme: Number.isFinite(this._annahme) ? this._annahme : null,
         konto: this._kontoModell(),
+        luecken: ((((this._offenDaten || {}).gruppen || []).find((g) => g.key === "luecken") || {}).eintraege) || [],
         assistent: this._assistentDa(),
         hilfeOffen: this._hilfeOffen,
         // ab 1.18.0: orange Zahl der Fragen an Claude je Reiter (ältere ohne Reiter bei „Fahrten“)
@@ -3867,6 +3891,19 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       // nur Zahlungen – Vorschläge für Regeln gibt es im peBs Assistent
       const eintraege = gruppe ? (gruppe.eintraege || []).filter((e) => !e.art) : null;
       return { anzahl: (o.anzahl && o.anzahl.tankzahlungen) || 0, eintraege };
+    }
+
+    // Ab 1.19.0, nur ohne peBs Assistent: fehlenden Tankbeleg hier entscheiden
+    async _lueckeEntscheiden(id, aktion) {
+      if (aktion === "nachtragen") return this._dialogTanken(null);
+      try {
+        const r = await this._dienst("assistent_entscheiden", { gruppe: "luecken", id, aktion });
+        await this._pruefe(r);
+        this._nachAenderung(r.text || "Erledigt");
+        this._offenLaden(true);
+      } catch (err) {
+        this._melden("Nicht gespeichert: " + fehlerText(err));
+      }
     }
 
     // Offene Tankbelege und Tankzahlungen (fahrtenbuch.assistent_offen) – mit Assistent nur die Zahlen, ohne ihn die
@@ -4003,8 +4040,10 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         else this._dialogTanken(null);
       } else if (a === "tanken-ohne") {
         this._dialogTanken(null);
-      } else if (a === "assistent-zahlungen" || a === "assistent-belege") {
-        this._zumAssistenten({ ansicht: "entscheiden", ziel: "fahrtenbuch", gruppe: a === "assistent-belege" ? "tankbelege" : "tankzahlungen" });
+      } else if (a === "assistent-zahlungen" || a === "assistent-belege" || a === "assistent-luecken") {
+        this._zumAssistenten({ ansicht: "entscheiden", ziel: "fahrtenbuch", gruppe: a === "assistent-belege" ? "tankbelege" : a === "assistent-luecken" ? "luecken" : "tankzahlungen" });
+      } else if (a === "luecke") {
+        this._lueckeEntscheiden(id, el.dataset.v);
       } else if (a === "konto-weg") {
         this._kontoVerwerfen(id);
       } else if (a === "vorschlag") {
@@ -4599,6 +4638,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         this._belegeVerwerfen([...(d.hochgeladen || []), ...(d.abgenommen || [])].filter((x) => x !== gespeichert && x !== d.f.belegAlt));
         const t = r.tankung;
         let text = "Tankung gespeichert";
+        if (t && t.luecke && t.luecke.status === "offen") text += " – davor fehlt vermutlich ein Tankbeleg";
         if (t && istZahl(t.l100)) text += ` – ${zahl(t.l100, 1)}${NB}l/100${NB}km`;
         this._nachAenderung(text);
         return true;

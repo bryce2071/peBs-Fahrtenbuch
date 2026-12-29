@@ -701,7 +701,47 @@ def _fahrten_auswerten(kal, ctx, fahrten, ladungen):
     return aus
 
 
-def _tankungen_auswerten():
+LUECKE_ANTEIL = 0.7  # ab 1.19.0: unter 70 % des üblichen Verbrauchs fehlt vermutlich eine Tankung …
+LUECKE_MIN_L = 10.0  # … wenn dabei mindestens so viele Liter fehlen
+
+
+def _median(werte):
+    w = sorted(werte)
+    n = len(w)
+    return None if n == 0 else (w[n // 2] if n % 2 else (w[n // 2 - 1] + w[n // 2]) / 2.0)
+
+
+def _luecken(aus, annahme=None):
+    """Fehlt ein Tankbeleg? Zwischen zwei Volltankungen passen die Liter nicht zu den Kilometern: Verbrauch weit unter
+    dem üblichen (Median der anderen Zeiträume, sonst angenommener Verbrauch). Ein auffälliger Zeitraum bekommt „luecke“
+    und zählt nirgends mit, bis entschieden ist. Entscheidung an der Tankung am Ende des Zeitraums („luecke_wahl“: art
+    „aus“ = nicht mitrechnen, „stimmt“ = zählt); sie gilt nur, solange km und Liter des Zeitraums gleich bleiben."""
+    zeiten = [x for x in aus if x.get("intervall_km")]
+    raus = []
+    for x in zeiten:
+        wahl = x.get("luecke_wahl") or {}
+        gilt = wahl.get("km") == x["intervall_km"] and abs(_zahl(wahl.get("liter"), -1) - x["intervall_l"]) < 0.011
+        art = str(wahl.get("art") or "") if gilt else ""
+        if art == "stimmt":
+            x["luecke_stimmt"] = True
+            continue
+        andere = [y["l100"] for y in zeiten if y is not x
+                  and (y.get("luecke_wahl") or {}).get("art") != "aus"]
+        soll = _median(andere) if andere else _zahl(annahme, 0)
+        fehlt = (soll or 0) / 100.0 * x["intervall_km"] - x["intervall_l"]
+        if art != "aus" and not (soll and x["l100"] < LUECKE_ANTEIL * soll and fehlt >= LUECKE_MIN_L):
+            continue
+        raus.append((x, {"status": "aus" if art == "aus" else "offen", "km": x["intervall_km"],
+                         "liter": x["intervall_l"], "l100": x["l100"], "eur100": x["eur100"],
+                         "soll": _r(soll, 1) if soll else None, "fehlt": _r(max(fehlt, 0.0), 0),
+                         "von": x["intervall_von"], "bis": x.get("datum")}))
+    for x, luecke in raus:  # erst zum Schluss, damit alle Zeiträume gegen dieselben Werte geprüft werden
+        x["luecke"] = luecke
+        for k in ("l100", "eur100", "intervall_km", "intervall_l", "intervall_eur"):
+            x[k] = None
+
+
+def _tankungen_auswerten(annahme=None):
     aus = []
     prev = None
     prev_voll = None
@@ -711,10 +751,12 @@ def _tankungen_auswerten():
         x = dict(t)
         liter = _zahl(x.get("liter"), 0)
         eur = _zahl(x.get("eur"), 0)
-        x["km_seit"] = (int(x["km"]) - int(prev["km"])) if prev is not None else None
+        # nachgetragene Tankung ohne Beleg: km-Stand nur geschätzt, also keine Strecke daraus ableiten
+        x["km_seit"] = (int(x["km"]) - int(prev["km"])) if prev is not None and not x.get("km_geschaetzt") else None
         x["l100"] = None
         x["eur100"] = None
         x["intervall_km"] = None
+        x["intervall_von"] = None
         x["intervall_l"] = None
         x["intervall_eur"] = None
         offen_l = offen_l + liter
@@ -724,6 +766,7 @@ def _tankungen_auswerten():
                 d = int(x["km"]) - int(prev_voll["km"])
                 if d > 0:
                     x["intervall_km"] = d
+                    x["intervall_von"] = prev_voll.get("datum")
                     x["intervall_l"] = _r(offen_l, 2)
                     x["intervall_eur"] = _r(offen_eur, 2)
                     x["l100"] = _r(offen_l / d * 100.0, 2)
@@ -731,8 +774,10 @@ def _tankungen_auswerten():
             prev_voll = x
             offen_l = 0.0
             offen_eur = 0.0
-        prev = x
+        if not x.get("km_geschaetzt"):
+            prev = x
         aus.append(x)
+    _luecken(aus, annahme)
     return aus
 
 
@@ -822,7 +867,7 @@ def _auswerten_n(ctx):
     kal = dict(kal, wb=_kalibrierung(_DB["fahrten"], ladungen)["wb"])
     lad = _ladungen_auswerten(kal, ctx, ladungen)
     fahr = _fahrten_auswerten(kal, ctx, fahrten, lad)
-    tank = _tankungen_auswerten()
+    tank = _tankungen_auswerten(ctx.get("annahme"))
     return {"kal": kal, "ladungen": lad, "fahrten": fahr, "tankungen": tank}
 
 
@@ -875,7 +920,9 @@ def _summe(a, monat=None, ab=None):
     astra = {"tankungen": len(ts), "liter": _r(sum([_zahl(t.get("liter"), 0) for t in ts]), 2),
              "eur": _r(sum([_zahl(t.get("eur"), 0) for t in ts]), 2), "km": ikm,
              "l100": _r(il / ikm * 100.0, 2) if ikm > 0 else None,
-             "eur100": _r(ieur / ikm * 100.0, 2) if ikm > 0 else None}
+             "eur100": _r(ieur / ikm * 100.0, 2) if ikm > 0 else None,
+             "luecken": len([t for t in ts if t.get("luecke")]),
+             "luecken_km": sum([t["luecke"]["km"] for t in ts if t.get("luecke")])}
     return {"mg": mg, "astra": astra}
 
 
@@ -924,7 +971,8 @@ def _aus_tankung(t):
             "preis_l": t.get("preis_l"), "eur": t.get("eur"), "voll": bool(t.get("voll", True)),
             "notiz": t.get("notiz") or "", "preis_quelle": t.get("preis_quelle") or "", "km_seit": t.get("km_seit"),
             "l100": t.get("l100"), "eur100": t.get("eur100"), "intervall_km": t.get("intervall_km"),
-            "intervall_l": t.get("intervall_l"), "beleg": t.get("beleg") or ""}
+            "intervall_l": t.get("intervall_l"), "beleg": t.get("beleg") or "", "luecke": t.get("luecke"),
+            "geschaetzt": bool(t.get("geschaetzt")), "km_geschaetzt": bool(t.get("km_geschaetzt"))}
 
 
 def _offen_text(ctx=None):

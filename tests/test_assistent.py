@@ -106,7 +106,7 @@ async def test_ohne_kontoauszuege_keine_zahlungen(hass: ha_attrappe.FakeHass) ->
     await starten(hass)
     erg = await dienst(hass, "assistent_offen")
     assert erg["ok"] is True and erg["konto"] is False and erg["gruppen"] == []
-    assert erg["anzahl"] == {"tankbelege": 0, "tankzahlungen": 0}
+    assert erg["anzahl"] == {"tankbelege": 0, "tankzahlungen": 0, "luecken": 0}
 
 
 async def test_offene_zahlungen_verwerfen_und_wiederherstellen(hass: ha_attrappe.FakeHass) -> None:
@@ -192,7 +192,7 @@ async def test_tankbeleg_mit_passender_zahlung(hass: ha_attrappe.FakeHass) -> No
     assert e["unter"] == "38,26 l · 1,699 €/l" and e["hinweis"].startswith("Passt zur Abbuchung vom 21.11.2026")
     assert e["datei"] == f"/api/fahrtenbuch/beleg/{e['id']}" and e["bild"] == ""  # PDF: kein Vorschaubild
     # die Zahlung des Belegs steht nicht noch einmal für sich da
-    assert "fg:1" not in [x["id"] for x in zahlungen["eintraege"]] and erg["anzahl"] == {"tankbelege": 1, "tankzahlungen": 3}
+    assert "fg:1" not in [x["id"] for x in zahlungen["eintraege"]] and erg["anzahl"] == {"tankbelege": 1, "tankzahlungen": 3, "luecken": 0}
     r = await dienst(hass, "assistent_entscheiden", gruppe="tankbelege", id=e["id"], aktion="eintragen",
                      werte={"km": 97300})
     assert r["ok"] is True, r
@@ -200,7 +200,7 @@ async def test_tankbeleg_mit_passender_zahlung(hass: ha_attrappe.FakeHass) -> No
     assert t["beleg"] == e["id"] and t["liter"] == 38.26 and t["eur"] == 64.23 and t["preis_l"] == 1.699
     assert t["notiz"] == "Shell" and t["datum"] == "2026-11-21"
     erg = await dienst(hass, "assistent_offen")
-    assert erg["anzahl"] == {"tankbelege": 0, "tankzahlungen": 3}
+    assert erg["anzahl"] == {"tankbelege": 0, "tankzahlungen": 3, "luecken": 0}
 
 
 async def test_tankbeleg_verwerfen_nimmt_die_zahlung_mit(hass: ha_attrappe.FakeHass) -> None:
@@ -214,7 +214,7 @@ async def test_tankbeleg_verwerfen_nimmt_die_zahlung_mit(hass: ha_attrappe.FakeH
     r = await dienst(hass, "assistent_entscheiden", gruppe="tankbelege", id=e["id"], aktion="verwerfen")
     assert r["ok"] is True and "Abbuchung" in r["text"]
     erg = await dienst(hass, "assistent_offen", mit_verworfen=True)
-    assert erg["anzahl"] == {"tankbelege": 0, "tankzahlungen": 3} and erg["verworfen_anzahl"] == 1
+    assert erg["anzahl"] == {"tankbelege": 0, "tankzahlungen": 3, "luecken": 0} and erg["verworfen_anzahl"] == 1
 
 
 async def test_nur_anzahl(hass: ha_attrappe.FakeHass) -> None:

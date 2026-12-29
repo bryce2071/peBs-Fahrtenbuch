@@ -481,7 +481,7 @@
       "fields": {
         "gruppe": {
           "name": "Group",
-          "description": "tankbelege or tankzahlungen."
+          "description": "tankbelege, tankzahlungen or luecken (missing receipt)."
         },
         "id": {
           "name": "ID",

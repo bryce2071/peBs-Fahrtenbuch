@@ -269,6 +269,7 @@ assistent_entscheiden:
           options:
             - "tankbelege"
             - "tankzahlungen"
+            - "luecken"
     id:
       required: true
       selector:
@@ -285,6 +286,10 @@ assistent_entscheiden:
             - "regel"
             - "regel_nein"
             - "regel_loeschen"
+            - "nachtragen"
+            - "aus"
+            - "stimmt"
+            - "neu"
     werte:
       example: '{"km": 97300, "liter": 42.5, "voll": true}'
       selector:
