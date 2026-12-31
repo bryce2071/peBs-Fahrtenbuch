@@ -35,6 +35,7 @@ zum Suchen mit `grep`. Kommt eine Funktion dazu oder zieht sie um, Überblick un
 | Einrichtung und Optionen | `config_flow.py` | `async_step_wallbox`, `async_step_orte` |
 | Summen je Tag, Monat und Jahr (Tab „Summen“) | Karte, `logik.py` | `summenHtml`, `summen`, `ladungAnteile`, `SICHTEN`, `_aus_ladung_kurz` |
 | Karte: Tankbeleg, Dialoge | Karte |  |
+| Karte: Einstellungen (blauer Bereich hinter dem Zahnrad) | Karte | `einstellungenHtml`, `_plZeichnen`, `_esAnlegen`, `_esKlick`, `_esFeld`, `_einstellungenSpeichern` |
 | ✕ zum Leeren in Eingabe- und Suchfeldern (gemeinsamer Baustein) | Karte | `PebsLeeren`, `PebsLeeren.anbinden` |
 
 Karte: Die Abschnitte stehen als Kommentar im Code (`grep -n -- "// ---"`), z. B. „Tankbeleg“, „Summen je Tag, Monat und Jahr“, „Dialoge“.
@@ -281,7 +282,7 @@ Das Repo ist öffentlich. Seit 6.12.2026 gilt (so für alle peBs-Repos festgeleg
   eigenes Zahnrad mehr. Hat die Karte keine eigenen Einstellungen, zeigt sie das Zahnrad nur, wenn Menü-Zahlen nachfragt.
 - In dieser Karte:
   - `karteHtml(m)` lässt mit `m.hilfeOben` die Erklärungen weg; `_render()` gibt `hilfeTabHtml(m)` und `hilfeAllgemeinHtml(m)` an `PebsLeiste`.
-  - Die Einstellungen sind weiter ein Fenster (`_dialogEinstellungen`, Zahnrad in der Kopfzeile) – noch nicht in den blauen Bereich umgezogen.
+  - Die Einstellungen stehen seit 1.21.0 im blauen Bereich (siehe unten „Einstellungen im blauen Bereich“).
 - Auf- und Zuklappen: gemeinsamer Baustein `PebsKlappen` (unverändert aus peBs News 1.10.0), eingebunden mit
   `PebsKlappen.anbinden(shadowRoot)` – Doppelpfeil rechts an jeder aufklappbaren Zeile, ganze Zeile antippbar, Zeile
   „Zuklappen“ am Ende; ausnehmen mit `data-pebs-klapp="aus"`. Keine eigene `summary::after`-Gestaltung in der Karte.
@@ -295,3 +296,21 @@ Das Repo ist öffentlich. Seit 6.12.2026 gilt (so für alle peBs-Repos festgeleg
 - Aufklappbare Zeilen im grünen und blauen Bereich hinterlegt (`--pl-zeile` grau, `--pl-zeile-offen` hellgrün/hellblau, oben und „Zuklappen“ unten) und schmaler.
 - Im blauen Bereich keine Trennlinien (`section`, `hr`) und kein Leerraum vor den Überschriften-Balken.
 - Versionsnummer rechts in der Kopfzeile: Getter `pebsVersion` der Karte (oder `version` an `PebsLeiste.zeichnen`); eigene Versionszeilen in Erklärungen/Einstellungen entfernt.
+
+### Einstellungen im blauen Bereich (ab 1.21.0)
+
+- Wunsch des Nutzers (31.12.2026): Das Einstellungs-Fenster zieht in den blauen Bereich hinter dem Zahnrad über der Karte;
+  das Zahnrad in der Kopfzeile der Karte ist weg. Fenster gibt es nur noch für Fahrt, Ladung und Tankung. Vorbild: peBs Familienaufgaben 1.25.0.
+- `_plZeichnen(m)` ruft `PebsLeiste.zeichnen` mit `einst: () => einstellungenHtml(this._es, m)`, `einstHilfe` (`hilfeEinstHtml`),
+  `geaendert`, `schonen: true` und `neu`. `einstellungenHtml` liefert `<div class="fb-einst">…` mit `<h4>` je Abschnitt und Fuß
+  („Änderungen verwerfen“, „Speichern“); Knöpfe tragen dort `data-e` statt `data-a`, damit `_klick` der Karte sie nicht aufgreift.
+- Entwurf `this._es` (`_esAnlegen`; Form wie früher `this._dlg` mit `art: "einstellungen"`): bleibt beim Zuklappen erhalten, solange
+  etwas geändert ist (`_esGeaendert`, oranger Punkt über `_esMerk`); nach „Speichern“ oder „Änderungen verwerfen“ neu aus den Daten.
+  Der Bereich bleibt nach dem Speichern offen. „Ort löschen“ und „Aus dem Verlauf nachtragen“ wirken sofort.
+- Ereignisse an der Wurzel der Karte: `_esKlick`, `_esFeld`. Neu zeichnen über `_esZeichnen()` (wählt das Feld vorher ab, weil der
+  Baustein mit `schonen` den Bereich stehen lässt, solange ein Feld ausgewählt ist); `_esBusy`, `_esFehler` statt `_beschaeftigt`, `_dlgFehler`.
+- Stil: `EINST_CSS` wird beim Laden aus `DIALOG_CSS_ROH` erzeugt (jede Regel mit `.fb-einst ` davor, ohne die Regeln für das Fenster
+  selbst) und steht im `<style>` der Karte. Rückmeldung beim Speichern: `_spKarte`.
+- Geprüft am 31.12.2026 im Test-Browser (echtes Chrome, nachgebautes Home Assistant mit echten Daten): Eingabe mit Fehler, Tippen
+  während neu gezeichnet wird, Zuklappen mit Entwurf, Speichern (auch Ladepreis je Ort), Nachtragen, Verwerfen, Fenster einer Fahrt;
+  im echten Home Assistant vom Nutzer noch nicht angesehen.

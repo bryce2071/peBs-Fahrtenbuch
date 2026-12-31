@@ -27,7 +27,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.20.1";
+const FBK_VERSION = "1.21.0";
 const FBK_HERKUNFT = "peBs Fahrtenbuch";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -406,6 +406,15 @@ function icon(name, cls) {
 }
 
 // Zugeklappte Erklärung; ob offen oder zu, merkt sich die Karte in m.hilfeOffen. Leere Punkte (false, "") fallen weg.
+export function hilfeEinstHtml(m) {
+  return hilfeHtml(m, "einst", "Einstellungen ändern und speichern", [
+    "Die Einstellungen des Fahrtenbuchs stehen seit 1.21 hier im blauen Bereich hinter dem Zahnrad über der Karte. Das Zahnrad in der Kopfzeile der Karte und das Fenster „Einstellungen“ gibt es nicht mehr.",
+    "Sonnenstrom, Adressen und Ladepreise gelten erst mit <b>Speichern</b> ganz unten. Bis dahin zeigt das Zahnrad einen orangen Punkt, und der Entwurf bleibt erhalten, auch wenn du den Bereich zuklappst. „Änderungen verwerfen“ holt den gespeicherten Stand zurück.",
+    "Sofort wirken „Löschen“ bei den benannten Orten (mit Nachfrage) und „Aus dem Verlauf nachtragen“.",
+    "Darunter stehen die Schalter „Im Menü mitzählen“. Sie gehören zu „peBs Menü-Zahlen“ und wirken sofort, ohne Speichern.",
+  ]);
+}
+
 export function hilfeHtml(m, key, titel, punkte, nachsatz = "") {
   const offen = m.hilfeOffen && m.hilfeOffen.has(key);
   return `<details class="pebs-hilfe" data-hilfe="${key}"${offen ? " open" : ""}><summary>${icon("mdi:help-circle-outline")}<span>${titel}</span>${icon("mdi:chevron-down", "pebs-hilfe-pfeil")}</summary><div class="pebs-hilfe-text"><ul>${punkte.filter(Boolean).map((p) => `<li>${p}</li>`).join("")}</ul>${nachsatz ? `<p>${nachsatz}</p>` : ""}</div></details>`;
@@ -416,7 +425,7 @@ export function hilfeAllgemeinHtml(m) {
   const v = esc(NAMEN.v);
   const firma = NAMEN.firma ? esc(NAMEN.firma) : "";
   return hilfeHtml(m, "allgemein", "Wichtig zu wissen", [
-    "<b>Fragezeichen und Zahnrad (neu in 1.20):</b> Alle Erklärungen stehen jetzt hinter dem <b>Fragezeichen</b> rechts über der Karte – immer nur die zu dem, was gerade offen ist, und darunter „Allgemein“. Das <b>Zahnrad</b> daneben öffnet die Einstellungen; bei dieser Karte sind das die Schalter „Im Menü mitzählen“ – die Einstellungen des Fahrtenbuchs selbst öffnet weiterhin das Zahnrad in der Kopfzeile der Karte. Nur die beiden Zeichen öffnen. Der Bereich geht direkt darunter auf (Erklärungen grün, Einstellungen blau umrandet) und lässt sich oben und unten über die Zeile mit dem Pfeil schließen.",
+    "<b>Fragezeichen und Zahnrad (neu in 1.20):</b> Alle Erklärungen stehen jetzt hinter dem <b>Fragezeichen</b> rechts über der Karte – immer nur die zu dem, was gerade offen ist, und darunter „Allgemein“. Das <b>Zahnrad</b> daneben öffnet die Einstellungen; seit 1.21 alle Einstellungen des Fahrtenbuchs und darunter die Schalter „Im Menü mitzählen“ – das Zahnrad in der Kopfzeile der Karte und das Fenster „Einstellungen“ gibt es nicht mehr. Nur die beiden Zeichen öffnen. Der Bereich geht direkt darunter auf (Erklärungen grün, Einstellungen blau umrandet) und lässt sich oben und unten über die Zeile mit dem Pfeil schließen.",
     "<b>Auf- und Zuklappen (neu in 1.20):</b> Jede aufklappbare Zeile zeigt rechts einen Doppelpfeil und reagiert auf ganzer Breite. Ist sie offen, steht an ihrem Ende die Zeile „Zuklappen“; ein Tipp auf die offene Überschrift schließt sie ebenfalls. Neu in 1.20.1: Aufklappbare Zeilen sind hinterlegt (zugeklappt grau, offen hellgrün bzw. in den Einstellungen hellblau) und schmaler, in den Einstellungen gibt es keine Trennlinien und Leerräume mehr vor den Überschriften, und die Versionsnummer steht rechts in der Kopfzeile neben dem Pfeil.",
     "<b>Fragen an Claude als orange Zahl</b> (neu in 1.18): Hast du über „Claude fragen“ etwas gefragt, steht eine orange Zahl mit Sprechblase am Knopf „Claude fragen“ und am Reiter, an dem du gefragt hast – genauso links im Menü und oben am Tab. Sie zählt vom Absenden, bis du die Antwort gesehen hast. Grau ist sie, wenn „Fragen an Claude“ im Balken über der Karte nicht mitzählt.",
     "<b>Dubletten bei Tankbelegen</b> (neu in 1.17): Kommt ein Beleg zu einer Tankung, die schon einen hat, oder derselbe Beleg noch einmal, sortiert ihn das Fahrtenbuch von selbst aus (in Paperless bleibt er). Im peBs Assistenten steht dann oben unter „Zu tun“ nur eine Meldung mit „Zurückholen“. Passt ein Beleg nur zum Teil zu einer eingetragenen Tankung – gleicher Betrag, aber andere oder unlesbare Liter –, fragt der Assistent „Ist das doppelt?“ und zeigt beide direkt darunter.",
@@ -1094,7 +1103,6 @@ export function karteHtml(m) {
   </div>
   <span class="spacer"></span>
   ${m.laedt ? `<span class="lade" title="Lade …">${icon("mdi:loading")}</span>` : ""}
-  <button class="icon" data-a="einstellungen" title="Einstellungen"${d ? "" : " disabled"}>${icon("mdi:cog-outline")}</button>
 </div>
 ${offen}${status}
 ${d ? kachelnHtml(m) : ""}
@@ -1271,48 +1279,49 @@ export function tankenDialogHtml(d, m) {
   return h + dFuss(links, rechts);
 }
 
+// Einstellungen – seit 1.21.0 kein Fenster mehr, sondern der Inhalt des blauen Bereichs hinter dem Zahnrad über der Karte.
+// Knöpfe tragen hier data-e statt data-a, damit die Klick-Behandlung der Karte (data-a) sie nicht aufgreift.
 export function einstellungenHtml(d, m) {
   const x = d.f;
   const daten = m.daten;
   const e = daten.einstellungen || {};
   const k = daten.kalibrierung || {};
-  let h = dKopf("Einstellungen", d);
-  h += `<div class="inhalt">`;
+  let h = `<div class="fb-einst"><h4>Kosten und Adressen</h4>`;
   h += feld("Sonnenstrom", `${eingabe("sonne", x.sonne, { mode: "decimal", cls: "schmal" })}<span>ct/kWh</span><small class="neben">So viel ist eine kWh vom eigenen Dach wert – Standard 8 ct (entgangene Einspeisevergütung), 0 = gratis.</small>`);
   h += schalter("osm", x.osm, "Adressen über OpenStreetMap nachschlagen", "Orte ohne Zone und ohne eigenen Namen zeigen dann die Adresse. Dafür gehen deren Koordinaten an openstreetmap.org.");
   if ((daten.ortpreise || []).length) {
-    h += `<div class="abschnitt">Ladepreise je Ort</div>`;
+    h += `<h4>Ladepreise je Ort</h4>`;
     for (const p of daten.ortpreise) {
       h += `<div class="zeile"><label>${esc(p.name)}</label><input type="text" inputmode="decimal" data-op="${esc(p.key)}" value="${esc(x.ortpreise[p.key] ?? "")}" placeholder="unbekannt" class="schmal" autocomplete="off"><span>€/kWh</span></div>`;
     }
     h += `<div class="klein erkl">Leer = Preis unbekannt. Neue Orte bekommen ihren Preis über eine Ladung („Preis für diesen Ort merken“).</div>`;
   }
   if ((daten.orte || []).length) {
-    h += `<div class="abschnitt">Benannte Orte</div>`;
+    h += `<h4>Benannte Orte</h4>`;
     for (const o of daten.orte) {
       const frage = d.ortLoeschen === o.id;
       h += `<div class="zeile ort"><span class="voll">${esc(o.name)}</span>${frage ? knopf("ort-loeschen-ja", "Wirklich löschen", "rot-voll", d, "mdi:delete", o.id) : knopf("ort-loeschen", "Löschen", "rot", d, "mdi:delete", o.id)}</div>`;
     }
   }
-  h += `<div class="abschnitt">Werte aus Home Assistant</div>`;
+  h += `<h4>Werte aus Home Assistant</h4>`;
   h += wert("Strompreis", esc(`${zahl(e.strompreis_ct, 1)}${NB}ct/kWh`), esc(e.strompreis_quelle || ""));
   h += wert("Benzinpreis", esc(`${zahl(e.benzinpreis, 3)}${NB}€/l`), esc(e.benzinpreis_quelle || ""));
   if (istZahl(m.annahme)) h += wert(`Verbrauch ${NAMEN.v} (Annahme)`, esc(`${zahl(m.annahme, 1)}${NB}l/100${NB}km`), esc((e.annahme_quelle ? e.annahme_quelle + " – " : "") + "gilt, bis zwei Volltankungen eingetragen sind"));
   h += wert("Akku", esc(`${zahl(k.akku, 3)} kWh je %`), esc(`aus ${k.akku_n || 0} Fahrten mit Verbrauchszähler`));
   h += wert("Wallbox", esc(`${zahl(k.wb, 3)} kWh je %`), esc(`aus ${k.wb_n || 0} Ladungen zuhause`));
-  h += `<div class="abschnitt">Pflege</div>`;
+  h += `<h4>Pflege</h4>`;
   h += `<div class="zeile">${knopf("nachtragen", d.nachtragen ? "Trage nach …" : "Aus dem Verlauf nachtragen", "", d, "mdi:history")}<small class="neben2">sucht in den letzten 10 Tagen nach fehlenden Fahrten und Ladungen</small></div>`;
   if (d.info) h += `<div class="info">${icon("mdi:check")}<span>${esc(d.info)}</span></div>`;
   h += fehlerZeile(d);
-  h += `</div>`;
-  return h + dFuss("", knopf("zu", "Abbrechen", "", d) + knopf("speichern", "Speichern", "haupt", d));
+  h += `<div class="e-fuss">${knopf("verwerfen", "Änderungen verwerfen", "", d)}${knopf("speichern", "Speichern", "haupt", d, "mdi:content-save-outline")}</div></div>`;
+  return h.replace(/ data-a="/g, ' data-e="');
 }
 
 export function dialogHtml(d, m) {
   if (d.art === "fahrt") return fahrtDialogHtml(d, m);
   if (d.art === "ladung") return ladungDialogHtml(d, m);
   if (d.art === "tanken") return tankenDialogHtml(d, m);
-  return einstellungenHtml(d, m);
+  return "";
 }
 
 const KARTEN_CSS = `
@@ -1484,7 +1493,7 @@ details.pebs-hilfe[open] .pebs-hilfe-pfeil { transform: rotate(180deg); }
 .pebs-hilfe-text b { font-weight: 500; }
 `;
 
-const DIALOG_CSS = `
+const DIALOG_CSS_ROH = `
 .hg { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 10000; display: flex; align-items: flex-end; justify-content: center; }
 @media (min-width: 600px) { .hg { align-items: center; } }
 .box { background: var(--card-background-color, var(--ha-card-background, #fff)); color: var(--primary-text-color, #212121); width: 100%; max-width: 560px; max-height: 92vh; overflow: auto; border-radius: 16px 16px 0 0; box-shadow: 0 8px 30px rgba(0,0,0,.35); font-family: var(--ha-font-family-body, Roboto, Noto, sans-serif); font-size: 15px; -webkit-overflow-scrolling: touch; }
@@ -1555,6 +1564,20 @@ a.btn { text-decoration: none; }
 .beleg-text ha-icon { --mdc-icon-size: 16px; flex: none; margin-top: 1px; color: var(--secondary-text-color); }
 .dreht { animation: dreh 1s linear infinite; }
 @keyframes dreh { to { transform: rotate(360deg); } }
+`;
+const DIALOG_CSS = DIALOG_CSS_ROH;
+// Stil der Einstellungen im blauen Bereich über der Karte (ab 1.21.0): dieselben Regeln wie in den Fenstern, aber nur
+// innerhalb von .fb-einst – so stören sie die Karte nicht. Regeln für das Fenster selbst (.hg, .box, .kopf, .fuss) fallen weg.
+const EINST_CSS = DIALOG_CSS_ROH
+  .replace(/@[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "")
+  .replace(/([^{}]+)\{([^{}]*)\}/g, (m, sel, regeln) => {
+    const s = sel.split(",").map((x) => x.trim()).filter((x) => x && !/^(\.hg|\.box|\.kopf|\.fuss|\.inhalt|\.abschnitt|\.beleg|\.dreht)/.test(x));
+    return s.length ? `${s.map((x) => `.fb-einst ${x}`).join(", ")} {${regeln}}\n` : "";
+  }) + `
+  .fb-einst { font-size: 14px; }
+  #pl .pl-einst #pl-einst-inhalt .fb-einst > h4:first-child { margin-top: 0; }
+  #pl .pl-einst #pl-einst-inhalt .fb-einst h4 { color: var(--primary-text-color); }
+  .fb-einst .e-fuss { display: flex; gap: 8px; justify-content: flex-end; align-items: center; flex-wrap: wrap; margin: 12px 0 2px; }
 `;
 
 // Foto vor dem Hochladen verkleinern (längste Seite höchstens 2400 Pixel, JPEG) – reicht für die Texterkennung, spart
@@ -3944,6 +3967,12 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       return this.__spDlg;
     }
 
+    // dasselbe für „Speichern“ in den Einstellungen (blauer Bereich über der Karte, ab 1.21.0)
+    get _spKarte() {
+      if (!this.__spKarte) this.__spKarte = new PebsSpeichern(this.shadowRoot);
+      return this.__spKarte;
+    }
+
     constructor() {
       super();
       this.attachShadow({ mode: "open" });
@@ -3969,6 +3998,10 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         if (d && d.dataset && d.dataset.hilfe) { if (d.open) this._hilfeOffen.add(d.dataset.hilfe); else this._hilfeOffen.delete(d.dataset.hilfe); }
       }, true);
       this.shadowRoot.addEventListener("click", (e) => this._klick(e));
+      // Einstellungen im blauen Bereich (ab 1.21.0)
+      this.shadowRoot.addEventListener("click", (e) => this._esKlick(e));
+      this.shadowRoot.addEventListener("change", (e) => this._esFeld(e, true));
+      this.shadowRoot.addEventListener("input", (e) => this._esFeld(e, false));
       this.shadowRoot.addEventListener("keydown", (e) => {
         const t = e.target;
         if ((e.key === "Enter" || e.key === " ") && t && t.dataset && t.dataset.a && t.getAttribute("role") === "button") {
@@ -4127,7 +4160,6 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       }
       this._laedt = false;
       this._render();
-      if (this._dlg && this._dlg.art === "einstellungen") this._dialogRender(false);
     }
 
     _modell() {
@@ -4259,9 +4291,114 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       this._tipEl = null;
       this._tipFest = false;
       const m = { ...this._modell(), hilfeOben: true }; // ab 1.20.0: Erklärungen stehen hinter dem Fragezeichen über der Karte
-      this.shadowRoot.innerHTML = `<style>${KARTEN_CSS}</style>${karteHtml(m)}`;
+      this.shadowRoot.innerHTML = `<style>${KARTEN_CSS}${EINST_CSS}</style>${karteHtml(m)}`;
       PebsKlappen.anbinden(this.shadowRoot);
-      PebsLeiste.zeichnen(this, m.daten ? { hilfe: () => [["Zu diesem Reiter", hilfeTabHtml(m)], ["Allgemein", hilfeAllgemeinHtml(m)]], neu: () => this._render() } : {});
+      this._plZeichnen(m);
+    }
+
+    /* Zeile mit Fragezeichen und Zahnrad über der Karte (Baustein PebsLeiste). Ab 1.21.0 stehen dort auch die Einstellungen
+       (früher ein Fenster): Der Entwurf this._es entsteht beim Öffnen und bleibt, solange etwas geändert ist. */
+    _plZeichnen(m) {
+      if (!this.shadowRoot.firstChild) return;
+      if (!m) m = { ...this._modell(), hilfeOben: true };
+      if (!PebsLeiste.offen(this, "einst") && !this._esGeaendert) this._es = null;
+      PebsLeiste.zeichnen(this, m.daten ? {
+        hilfe: () => [["Zu diesem Reiter", hilfeTabHtml(m)], ["Allgemein", hilfeAllgemeinHtml(m)]],
+        einst: () => {
+          if (!this._es) this._esAnlegen();
+          return einstellungenHtml(this._es, m);
+        },
+        einstHilfe: () => hilfeEinstHtml(m),
+        geaendert: !!this._esGeaendert,
+        schonen: true, // nicht neu setzen, während in einem Feld getippt wird
+        neu: () => this._render(),
+      } : {});
+    }
+
+    // Entwurf der Einstellungen – wird erst mit „Speichern“ übernommen
+    _esAnlegen() {
+      const daten = this._daten;
+      const e = daten.einstellungen || {};
+      const ortpreise = {};
+      for (const p of daten.ortpreise || []) ortpreise[p.key] = feldWert(p.preis_kwh);
+      this._es = {
+        art: "einstellungen", busy: false, fehler: "", info: "", ortLoeschen: "", nachtragen: false,
+        f: { sonne: feldWert(e.sonne_ct), osm: !!e.adressen_osm, ortpreise },
+      };
+      this._esGeaendert = false;
+    }
+
+    // Knoten mit den Einstellungen – nur solange der blaue Bereich offen ist
+    _esKnoten() {
+      const p = this._pl;
+      return p && p.einst && p.knoten ? p.knoten.querySelector("#pl-einst-inhalt") : null;
+    }
+
+    // Einstellungen neu zeichnen (nach einem Klick oder Haken)
+    _esZeichnen() {
+      const z = this._esKnoten(), a = this.shadowRoot.activeElement;
+      // Der Baustein lässt den Bereich stehen, solange ein Feld darin ausgewählt ist – auch ein Haken. Deshalb vorher abwählen.
+      if (z && a && z.contains(a) && typeof a.blur === "function") a.blur();
+      this._plZeichnen();
+    }
+
+    // merkt, dass etwas geändert und noch nicht gespeichert ist (oranger Punkt am Zahnrad)
+    _esMerk() {
+      if (this._esGeaendert || !this._es) return;
+      this._esGeaendert = true;
+      const p = this._pl;
+      if (p && p.knoten && p.opt) {
+        p.opt.geaendert = true;
+        PebsLeiste.leiste(this);
+      }
+    }
+
+    _esBusy(an) {
+      if (!this._es) return;
+      this._es.busy = an;
+      if (an) this._es.fehler = "";
+      this._esZeichnen();
+    }
+
+    // Fehler in den Einstellungen zeigen; gibt false zurück (= nicht gespeichert, für die Rückmeldung am Knopf)
+    _esFehler(text) {
+      if (!this._es) return false;
+      this._es.busy = false;
+      this._es.fehler = text;
+      this._esZeichnen();
+      const z = this._esKnoten(), el = z && z.querySelector(".fehler");
+      if (el) PebsPosition.zeigen(el);
+      return false;
+    }
+
+    _esFeld(e, geaendert) {
+      const z = this._esKnoten(), d = this._es;
+      if (!z || !d) return;
+      const el = e.composedPath().find((x) => x && x.dataset && (x.dataset.f || x.dataset.op));
+      if (!el || !z.contains(el)) return;
+      if (el.dataset.op) d.f.ortpreise[el.dataset.op] = el.value;
+      else d.f[el.dataset.f] = el.type === "checkbox" ? el.checked : el.value;
+      this._esMerk();
+      if (geaendert && el.type === "checkbox") this._esZeichnen();
+    }
+
+    _esKlick(e) {
+      const z = this._esKnoten(), d = this._es;
+      if (!z || !d) return;
+      const el = e.composedPath().find((x) => x && x.dataset && x.dataset.e);
+      if (!el || !z.contains(el) || d.busy || el.disabled) return;
+      const a = el.dataset.e;
+      const v = el.dataset.v;
+      if (a === "speichern") this._spKarte.speichern(el, () => this._einstellungenSpeichern());
+      else if (a === "verwerfen") {
+        this._es = null;
+        this._esGeaendert = false;
+        this._esZeichnen();
+      } else if (a === "ort-loeschen") {
+        d.ortLoeschen = v;
+        this._esZeichnen();
+      } else if (a === "ort-loeschen-ja") this._ortLoeschen(v);
+      else if (a === "nachtragen") this._nachtragen();
     }
 
     _melden(text) {
@@ -4308,7 +4445,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
           this._laden();
         }
       } else if (a === "einstellungen") {
-        if (d) this._dialogEinstellungen();
+        if (d) this._einstellungenOeffnen();
       } else if (a === "fahrt") {
         const f = ((d && d.fahrten) || []).find((x) => x.id === id);
         if (f) this._dialogFahrt(f);
@@ -4493,16 +4630,11 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       }
     }
 
-    _dialogEinstellungen() {
-      const daten = this._daten;
-      const e = daten.einstellungen || {};
-      const ortpreise = {};
-      for (const p of daten.ortpreise || []) ortpreise[p.key] = feldWert(p.preis_kwh);
-      this._dlg = {
-        art: "einstellungen", e: null, schritt: "form", busy: false, fehler: "", info: "", ortLoeschen: "", nachtragen: false,
-        f: { sonne: feldWert(e.sonne_ct), osm: !!e.adressen_osm, ortpreise },
-      };
-      this._dialogZeigen();
+    // ab 1.21.0 kein Fenster mehr: öffnet den blauen Bereich hinter dem Zahnrad über der Karte
+    _einstellungenOeffnen() {
+      PebsLeiste.oeffnen(this, "einst", true);
+      const k = this._pl && this._pl.knoten;
+      if (k) PebsPosition.zeigen(k.querySelector("#pl-einst") || k);
     }
 
     _dialogZeigen() {
@@ -4611,12 +4743,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       else if (a === "korrigieren") {
         d.frage = "";
         this._dialogRender(false);
-      } else if (a === "ort-loeschen") {
-        d.ortLoeschen = v;
-        this._dialogRender(false);
-      } else if (a === "ort-loeschen-ja") this._ortLoeschen(v);
-      else if (a === "nachtragen") this._nachtragen();
-      else if (a === "beleg-gross") {
+      } else if (a === "beleg-gross") {
         d.belegGross = !d.belegGross;
         this._belegAnzeigen(d);
       } else if (a === "beleg-weg") {
@@ -4834,7 +4961,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
       if (art === "fahrt") return this._fahrtSpeichern();
       if (art === "ladung") return this._ladungSpeichern();
       if (art === "tanken") return this._tankenSpeichern(false);
-      return this._einstellungenSpeichern();
+      return false;
     }
 
     async _fahrtSpeichern() {
@@ -4931,28 +5058,32 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
     }
 
     async _einstellungenSpeichern() {
-      const d = this._dlg;
+      const d = this._es;
       const x = d.f;
       const daten = this._daten;
       const sonne = zahlLesen(x.sonne);
-      if (sonne === null || Number.isNaN(sonne) || sonne < 0 || sonne > 100) return this._dlgFehler("Sonnenstrom: bitte einen Wert in ct/kWh eintragen, z. B. 8.");
+      if (sonne === null || Number.isNaN(sonne) || sonne < 0 || sonne > 100) return this._esFehler("Sonnenstrom: bitte einen Wert in ct/kWh eintragen, z. B. 8.");
       const ortAenderungen = [];
       for (const p of daten.ortpreise || []) {
         const neu = String(x.ortpreise[p.key] ?? "").trim();
         if (neu === feldWert(p.preis_kwh)) continue;
         const z = zahlLesen(neu);
-        if (Number.isNaN(z) || (z !== null && z < 0)) return this._dlgFehler(`Preis für ${p.name}: bitte eine Zahl eintragen, z. B. 0,59.`);
+        if (Number.isNaN(z) || (z !== null && z < 0)) return this._esFehler(`Preis für ${p.name}: bitte eine Zahl eintragen, z. B. 0,59.`);
         ortAenderungen.push({ ortpreis_key: p.key, ortpreis: z === null ? "" : String(z) });
       }
       const osmNeu = !!x.osm && !(daten.einstellungen || {}).adressen_osm;
-      this._beschaeftigt(true);
+      this._esBusy(true);
       try {
         await this._pruefe(await this._dienst("fahrtenbuch_einstellungen", { sonne_ct: sonne, adressen_osm: !!x.osm }));
         for (const a of ortAenderungen) await this._pruefe(await this._dienst("fahrtenbuch_einstellungen", a));
-        this._nachAenderung(osmNeu ? "Gespeichert – Adressen werden im Hintergrund nachgeschlagen" : "Einstellungen gespeichert");
+        // der Bereich bleibt offen und zeigt nach dem Laden wieder den gespeicherten Stand
+        this._es = null;
+        this._esGeaendert = false;
+        this._melden(osmNeu ? "Gespeichert – Adressen werden im Hintergrund nachgeschlagen" : "Einstellungen gespeichert");
+        await this._laden();
         return true;
       } catch (err) {
-        return this._dlgFehler("Nicht gespeichert: " + fehlerText(err));
+        return this._esFehler("Nicht gespeichert: " + fehlerText(err));
       }
     }
 
@@ -4969,26 +5100,26 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
     }
 
     async _ortLoeschen(id) {
-      this._beschaeftigt(true);
+      this._esBusy(true);
       try {
         await this._pruefe(await this._dienst("fahrtenbuch_loeschen", { art: "ort", id }));
-        if (!this._dlg) return;
-        this._dlg.ortLoeschen = "";
-        this._dlg.info = "Ort gelöscht – betroffene Einträge zeigen wieder den automatischen Namen.";
-        this._dlg.busy = false;
+        if (!this._es) return;
+        this._es.ortLoeschen = "";
+        this._es.info = "Ort gelöscht – betroffene Einträge zeigen wieder den automatischen Namen.";
+        this._es.busy = false;
         await this._laden();
       } catch (err) {
-        this._dlgFehler("Nicht gelöscht: " + fehlerText(err));
+        this._esFehler("Nicht gelöscht: " + fehlerText(err));
       }
     }
 
     async _nachtragen() {
-      const d = this._dlg;
+      const d = this._es;
       d.nachtragen = true;
-      this._beschaeftigt(true);
+      this._esBusy(true);
       try {
         const r = await this._pruefe(await this._dienst("fahrtenbuch_nachtragen", { tage: 10 }));
-        if (!this._dlg) return;
+        if (!this._es) return;
         d.nachtragen = false;
         d.busy = false;
         const n = (Number(r.fahrten) || 0) + (Number(r.ladungen) || 0);
@@ -4996,7 +5127,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
         await this._laden();
       } catch (err) {
         d.nachtragen = false;
-        this._dlgFehler("Nachtragen fehlgeschlagen: " + fehlerText(err));
+        this._esFehler("Nachtragen fehlgeschlagen: " + fehlerText(err));
       }
     }
   }

@@ -141,7 +141,7 @@ Dienste anbietet. Gruppe `luecken` (ab 1.19.0): Einträge „Fehlt eine Tankung 
 
 - Alle Einträge liegen nur in deinem Home Assistant unter `/config/fahrtenbuch/` (`fahrtenbuch.json`,
   `zustand.json`, tägliche Sicherung `sicherung-JJJJ-MM-TT.json` für 14 Tage) – nie in diesem Repository.
-- Adressen über **OpenStreetMap** sind aus, bis du sie in den Einstellungen der Karte einschaltest; dann gehen
+- Adressen über **OpenStreetMap** sind aus, bis du sie in den Einstellungen der Karte (Zahnrad rechts über der Karte) einschaltest; dann gehen
   die Koordinaten von Orten ohne Zone und ohne eigenen Namen an nominatim.openstreetmap.org (höchstens eine
   Anfrage pro Sekunde, Ergebnisse werden gemerkt).
 - **Laderechnungen** werden nur gelesen (IMAP `BODY.PEEK`): nichts wird als gelesen markiert, verschoben oder
