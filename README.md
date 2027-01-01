@@ -12,6 +12,8 @@ and read automatically. You get consumption and cost per 100 km, a cost comparis
 of charged energy per place and cost. Optionally, prices of public charging sessions are taken from charging
 invoices in Gmail. German user interface.*
 
+Alle Einstellungen der Karte lassen sich ab 1.22.0 im Karten-Editor von Home Assistant in Feldern ändern.
+
 ## Funktionen
 
 - **Fahrten (E-Auto):** Eine Fahrt ist alles zwischen zwei Ruhezuständen (Zündung aus), bei dem der km-Stand

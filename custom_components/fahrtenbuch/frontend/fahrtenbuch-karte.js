@@ -27,7 +27,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.21.0";
+const FBK_VERSION = "1.22.0";
 const FBK_HERKUNFT = "peBs Fahrtenbuch";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -425,6 +425,7 @@ export function hilfeAllgemeinHtml(m) {
   const v = esc(NAMEN.v);
   const firma = NAMEN.firma ? esc(NAMEN.firma) : "";
   return hilfeHtml(m, "allgemein", "Wichtig zu wissen", [
+    "<b>Einstellungen in Feldern (neu in 1.22):</b> Fahrer, Überschrift und Start-Reiter änderst du so: Dashboard bearbeiten (Stift oben rechts), dann bei der Karte „Bearbeiten“. Alles steht dort in Feldern, ohne Code.",
     "<b>Fragezeichen und Zahnrad (neu in 1.20):</b> Alle Erklärungen stehen jetzt hinter dem <b>Fragezeichen</b> rechts über der Karte – immer nur die zu dem, was gerade offen ist, und darunter „Allgemein“. Das <b>Zahnrad</b> daneben öffnet die Einstellungen; seit 1.21 alle Einstellungen des Fahrtenbuchs und darunter die Schalter „Im Menü mitzählen“ – das Zahnrad in der Kopfzeile der Karte und das Fenster „Einstellungen“ gibt es nicht mehr. Nur die beiden Zeichen öffnen. Der Bereich geht direkt darunter auf (Erklärungen grün, Einstellungen blau umrandet) und lässt sich oben und unten über die Zeile mit dem Pfeil schließen.",
     "<b>Auf- und Zuklappen (neu in 1.20):</b> Jede aufklappbare Zeile zeigt rechts einen Doppelpfeil und reagiert auf ganzer Breite. Ist sie offen, steht an ihrem Ende die Zeile „Zuklappen“; ein Tipp auf die offene Überschrift schließt sie ebenfalls. Neu in 1.20.1: Aufklappbare Zeilen sind hinterlegt (zugeklappt grau, offen hellgrün bzw. in den Einstellungen hellblau) und schmaler, in den Einstellungen gibt es keine Trennlinien und Leerräume mehr vor den Überschriften, und die Versionsnummer steht rechts in der Kopfzeile neben dem Pfeil.",
     "<b>Fragen an Claude als orange Zahl</b> (neu in 1.18): Hast du über „Claude fragen“ etwas gefragt, steht eine orange Zahl mit Sprechblase am Knopf „Claude fragen“ und am Reiter, an dem du gefragt hast – genauso links im Menü und oben am Tab. Sie zählt vom Absenden, bis du die Antwort gesehen hast. Grau ist sie, wenn „Fragen an Claude“ im Balken über der Karte nicht mitzählt.",
@@ -3958,7 +3959,79 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
     @media print { .pebs-wg { display:none !important; } }`;
   // ------------------------------------------------------------------ Ende „Weitergeben“
 
+  // ------------------------------------------------------------------ Felder im Karten-Editor (gleich in allen peBs-Karten)
+  // Macht alle Einstellungen einer Karte im Editor von Home Assistant als Felder änderbar, ohne Code. Karten geben
+  // PebsFelder.form([...]) in getConfigForm() zurück, Zeilen einer Entitäten-Karte PebsFelder.element([...]) in getConfigElement()
+  // (dort kennt Home Assistant getConfigForm nicht). Lange Listen immer ans Ende, Überschriften und Farben nach oben.
+  // Keine Listen in Listen: Home Assistant öffnet je Eintrag ein Fenster, ein zweites darin geht nicht zuverlässig.
+  class PebsFelder {
+    static feld(name, label, selector, hilfe = "", mehr = {}) { return { name, label, selector, hilfe, ...mehr }; }
+    static text(name, label, hilfe, mehr) { return PebsFelder.feld(name, label, { text: {} }, hilfe, mehr); }
+    static langtext(name, label, hilfe) { return PebsFelder.feld(name, label, { text: { multiline: true } }, hilfe); }
+    static texte(name, label, hilfe) { return PebsFelder.feld(name, label, { text: { multiple: true } }, hilfe); }
+    static zahl(name, label, min, max, einheit, hilfe, step = 1) {
+      return PebsFelder.feld(name, label, { number: { min, max, step, mode: "box", ...(einheit ? { unit_of_measurement: einheit } : {}) } }, hilfe);
+    }
+    static schalter(name, label, hilfe) { return PebsFelder.feld(name, label, { boolean: {} }, hilfe); }
+    static symbol(name, label) { return PebsFelder.feld(name, label, { icon: {} }); }
+    static entitaet(name, label, domain, hilfe, mehr) {
+      return PebsFelder.feld(name, label, { entity: domain ? { filter: { domain } } : {} }, hilfe, mehr);
+    }
+    static wahl(name, label, werte, hilfe, mehr = {}) {
+      return PebsFelder.feld(name, label, { select: { mode: "dropdown", options: werte.map(([value, text]) => ({ value: String(value), label: text })), ...mehr } }, hilfe);
+    }
+    static liste(name, label, titel, zweite, felder, hilfe) {
+      const fields = Object.fromEntries(felder.map((f) => [f.name, { label: f.label, selector: f.selector, ...(f.required ? { required: true } : {}) }]));
+      return PebsFelder.feld(name, label, { object: { multiple: true, label_field: titel, ...(zweite ? { description_field: zweite } : {}), fields } }, hilfe);
+    }
+    // Aufklappbare Gruppe; mit name liegen die Werte darin unter diesem Namen, sonst direkt in der Karte
+    static gruppe(name, title, icon, schema, offen = false) {
+      return { name: name || title, type: "expandable", title, icon, expanded: offen, schema, ...(name ? {} : { flatten: true }) };
+    }
+    static form(schema) {
+      return { schema, computeLabel: (s) => s.label || s.title || s.name, computeHelper: (s) => s.hilfe || "" };
+    }
+    // Geleerte Felder kommen als undefined – sie sollen den Standard der Karte nicht überschreiben
+    static sauber(c) { return Object.fromEntries(Object.entries(c || {}).filter(([, w]) => w !== undefined && w !== null)); }
+    static element(schema) {
+      if (!customElements.get("pebs-felder-editor")) customElements.define("pebs-felder-editor", class extends HTMLElement {
+        set hass(h) { this._h = h; if (this._f) this._f.hass = h; }
+        setConfig(c) {
+          this._c = c;
+          if (!this._f) {
+            const f = (this._f = document.createElement("ha-form"));
+            Object.assign(f, this.felder);
+            f.addEventListener("value-changed", (ev) => {
+              ev.stopPropagation();
+              this._c = { ...this._c, ...ev.detail.value };
+              for (const k of Object.keys(this._c)) if (this._c[k] === undefined) delete this._c[k];
+              f.data = this._c;
+              this.dispatchEvent(new CustomEvent("config-changed", { detail: { config: this._c }, bubbles: true, composed: true }));
+            });
+            this.appendChild(f);
+          }
+          this._f.hass = this._h;
+          this._f.data = c;
+        }
+      });
+      const e = document.createElement("pebs-felder-editor");
+      e.felder = PebsFelder.form(schema);
+      return e;
+    }
+  }
+  // ------------------------------------------------------------------ Ende „Felder im Karten-Editor“
+
   class FahrtenbuchKarte extends HTMLElement {
+    static getConfigForm() {
+      const F = PebsFelder;
+      return F.form([
+        F.text("titel", "Überschrift"),
+        F.texte("personen", "Fahrer zum Antippen", "Je Fahrer eine Zeile, in der Reihenfolge der Knöpfe."),
+        F.wahl("tab", "Reiter beim ersten Öffnen", TABS, "Danach merkt sich jedes Gerät den zuletzt benutzten Reiter."),
+        F.entitaet("sensor", "Sensor des Fahrtenbuchs (meist leer lassen)", "sensor", "Leer = sensor.fahrtenbuch."),
+      ]);
+    }
+
     // Rückmeldung beim Speichern im Dialog (Knopf blinkt, dann ✓ oder ✗); der Dialog wird jedes Mal neu angelegt
     get _spDlg() {
       const wurzel = this._dlgHost && this._dlgHost.shadowRoot;
@@ -4035,7 +4108,7 @@ if (typeof HTMLElement !== "undefined" && typeof customElements !== "undefined" 
     }
 
     setConfig(config) {
-      const cfg = { ...STANDARD, ...(config || {}) };
+      const cfg = { ...STANDARD, ...PebsFelder.sauber(config) };
       if (!Array.isArray(cfg.personen)) cfg.personen = STANDARD.personen;
       this._cfg = cfg;
       if (!this._tab) {
