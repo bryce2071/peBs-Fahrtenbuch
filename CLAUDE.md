@@ -353,3 +353,10 @@ Das Repo ist öffentlich. Seit 6.12.2026 gilt (so für alle peBs-Repos festgeleg
   vorher. Stellen: Tankbeleg im Dialog (`belegBereich`: PDF und Knopf „Drucken“).
 - Neue Stellen, die eine Datei zeigen oder öffnen, ebenso bauen – nicht mit `window.open` auf eine Datei. Ausdrückliche
   Knöpfe „In Paperless“ und „Öffnen“ bleiben.
+
+## Tankungen an der Buchung in peBs Kontoauszüge (dort ab 1.61.0)
+
+- peBs Kontoauszüge holt `liste` → `tankungen` (`id`, `datum`, `eur`, `liter`, `preis_l`, `km_stand`, `voll`, `beleg`,
+  `geschaetzt`) und `assistent_offen` → Gruppe `tankzahlungen` (Kennung = Buchung), hört auf das Dispatcher-Signal
+  `fahrtenbuch_aktualisiert` und öffnet Tankbelege über `/api/fahrtenbuch/beleg/<id>`. Ändert sich davon etwas oder die
+  Zuordnungsregel in `konto.py` (5 Cent, 3 Tage, ab 10 €), dort `tanken.py` mitziehen.
