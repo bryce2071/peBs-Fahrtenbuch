@@ -175,6 +175,17 @@ Tests: `python -m pytest -q tests`.
   Tippen gelten zuerst Elemente mit `data-…`/`id`, dann erst Klassen. Gleich in allen peBs-Karten (seit 24.12.2026).
 - `PebsPosition` ab 1.18.2 (28.12.2026) wieder gleich wie in allen peBs-Karten (aus peBs Einkäufe): kennt „Weitere zeigen“-Knöpfe: Mit dem Attribut `data-pebs-weiter` am Knopf (bei Umschaltern nur zugeklappt) hält er fest, was über dem Knopf steht, und neue Zeilen wachsen nach unten.
 
+## Mit zwei Fingern zoomen (ab 1.24, gemeinsamer Baustein)
+
+- Wunsch des Nutzers vom 2.1.2027: jede angezeigte oder geöffnete Datei (PDF, Bild, Foto) mit zwei Fingern größer und kleiner
+  ziehen – Regel für alle peBs-Karten, auch für neue Stellen, die eine Datei zeigen.
+- Baustein `PebsZoom` (steht vor „✕ zum Leeren“, Beschreibung in seinem Kopf) – gleich in Geräteverwaltung, Garantieablaufliste,
+  Krankenkassenleistungen, Fahrtenbuch, Hausanalyse, Medikamente (Dexcom-Teil) und News; Änderungen überall mitziehen. Der
+  peBs Assistent hat seit 1.120.0 ein eigenes Verfahren (`_fingerZoom`) mit gleichem Verhalten: 50 bis 500 %, knapp neben
+  100 % rastet es ein, die Stelle zwischen den Fingern bleibt stehen.
+- Hier: Tankbeleg-Foto im Dialog, groß gestellt (`belegGross`) im Rahmen `.pebs-zb`.
+- Erklärt zugeklappt unter „Wichtig zu wissen“ (Punkt „Mit zwei Fingern zoomen“).
+
 ## ✕ zum Leeren (ab 1.11.0, gemeinsamer Baustein)
 
 - Wunsch des Nutzers (8.12.2026): in jedem Eingabe- und Suchfeld ein ✕ zum Löschen des Eingetippten. `PebsLeeren` in
