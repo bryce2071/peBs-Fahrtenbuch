@@ -204,7 +204,7 @@ class Entscheidungen:
                          f"{self.kern.name_v} eintragen – dafür Liter und km-Stand – oder „Kein Tankbeleg“, z. B. Waschanlage, Shop "
                          f"oder ein anderes Auto. Verworfenes lässt sich wiederherstellen."),
                 "leer": f"Alle Tankzahlungen der letzten {KONTO_TAGE} Tage sind eingetragen oder verworfen.",
-                "eintraege": [self._vorschlag_eintrag(v) for v in lage["vorschlaege"]]
+                "eintraege": [{**self._vorschlag_eintrag(v), **self._regel_zahlungen(v, lage)} for v in lage["vorschlaege"]]
                 + [self._zahlung_eintrag(b, letzt) for b in lage["offen"]],
             }
             if self.konto_fehler:
@@ -355,6 +355,17 @@ class Entscheidungen:
             ],
         }
 
+    @staticmethod
+    def _regel_zahlungen(v: dict[str, Any], lage: dict[str, Any]) -> dict[str, Any]:
+        """Ab 1.23.0: die Zahlungen hinter einem Regel-Vorschlag."""
+        n = konto.norm(v["name"])
+        treffer = [b for b in [*lage["offen"], *lage["verworfen"]] if n and n in konto.norm(b.get("gegenpartei"))
+                   and konto.betrag_von(b) <= v["hoechst"] + 0.005][:12]
+        return {"details": [{"id": str(b["id"]), "datum": str(b.get("datum") or "")[:10],
+                             "titel": str(b.get("gegenpartei") or ""), "text": str(b.get("zweck") or ""),
+                             "betrag": konto.betrag_von(b)} for b in treffer],
+                "details_titel": f"{len(treffer)} Zahlungen dazu"} if treffer else {}
+
     def _regel_eintrag(self, r: dict[str, Any], lage: dict[str, Any]) -> dict[str, Any]:
         n = sum(1 for x in lage["per_regel"].values() if x.get("id") == r["id"])
         return {
@@ -381,6 +392,19 @@ class Entscheidungen:
         if verworfen:
             eintrag["aktionen"] = [{"key": "wiederherstellen", "name": "Wiederherstellen", "icon": "mdi:undo"}]
             return eintrag
+        # ab 1.23.0: alles, was zum Entscheiden nötig ist – Buchungstext und die letzten Tankungen zum Vergleichen
+        tab = [{"name": n, "wert": str(w)} for n, w in (("Buchungstext", b.get("zweck")), ("Art", b.get("umsatzart")),
+                                                        ("Kategorie", "/".join(x for x in (b.get("kategorie"),
+                                                                                           b.get("unterkategorie")) if x)))
+               if w]
+        vorher = [t for t in self._ausgewertet() if str(t.get("datum") or "")[:10] <= eintrag["datum"]][-3:]
+        for t in reversed(vorher):
+            tab.append({"name": f"Tankung {logik._datum_de(str(t['datum'])[:10])}", "blass": True,
+                        "wert": " · ".join(x for x in (_eur(t["eur"]) if t.get("eur") else "",
+                                                       f"{_z(t['liter'], 2)} l" if t.get("liter") else "",
+                                                       f"{logik._tsd(t['km_stand'])} km" if t.get("km_stand") else "") if x)})
+        if tab:
+            eintrag.update(tabelle=tab, tabelle_titel="Buchung und die letzten Tankungen davor")
         eintrag["felder"] = self._felder(self._km_feld(letzt), None, konto.betrag_von(b), eintrag["datum"])
         eintrag["aktionen"] = [
             {"key": "eintragen", "name": "Als Tankung eintragen", "icon": "mdi:gas-station", "formular": True,
