@@ -342,3 +342,14 @@ Das Repo ist öffentlich. Seit 6.12.2026 gilt (so für alle peBs-Repos festgeleg
   selbst nachsehen, dann fragen. Neue Fragen ohne Belege nicht ausliefern (Prüfung: `pebs_assistent.fragen_pruefen`).
 - Tankzahlung ohne Eintrag: `tabelle` mit Buchungstext und den letzten drei Tankungen; Regel-Vorschlag: `details` mit den
   Zahlungen. Bewusst kein `details` an der Zahlung – sonst blendet der Assistent „Beleg suchen“ aus.
+
+## Groß ansehen und drucken (ab 1.25.0, gemeinsame Ansicht im peBs Assistenten)
+
+- Wunsch des Nutzers vom 2.1.2027: „Drucken“ und Zoomen mit zwei Fingern überall, wo ein Dokument, ein Foto „oder sonst
+  irgendwas“ angezeigt oder geöffnet wird. Die Ansicht liegt einmal im peBs Assistenten (ab 1.122.0,
+  `frontend/pebs-ansehen.js`; Abschnitt „Gemeinsame Ansicht“ in dessen CLAUDE.md, Angaben in dessen README).
+- Hier nur das Merkmal `data-pebs-ansehen` (Helfer `pebsAnsehen`, `pebsAnsehenDa`, `pebsPaperless` – gleich in allen
+  peBs-Karten): Den Tipp fängt der Assistent am `document` ab, die Karte sieht ihn nicht. Ohne Assistenten bleibt alles wie
+  vorher. Stellen: Tankbeleg im Dialog (`belegBereich`: PDF und Knopf „Drucken“).
+- Neue Stellen, die eine Datei zeigen oder öffnen, ebenso bauen – nicht mit `window.open` auf eine Datei. Ausdrückliche
+  Knöpfe „In Paperless“ und „Öffnen“ bleiben.

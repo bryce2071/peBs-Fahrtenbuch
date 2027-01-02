@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "fahrtenbuch"
 NAME = "Fahrtenbuch"
-VERSION = "1.24.0"
+VERSION = "1.25.0"
 REPO = "https://github.com/bryce2071/peBs-ha-fahrtenbuch"
 
 # Daten: <config>/fahrtenbuch/ (dieselben Dateien wie in der früheren Pyscript-Fassung)

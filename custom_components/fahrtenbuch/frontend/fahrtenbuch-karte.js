@@ -27,7 +27,7 @@
  *   tab: fahrten | laden | tanken | uebersicht | summen
  *   personen: [Anna, Ben]          # Fahrer zum Antippen
  */
-const FBK_VERSION = "1.24.0";
+const FBK_VERSION = "1.25.0";
 const FBK_HERKUNFT = "peBs Fahrtenbuch";
 const BELEG_URL = "/api/fahrtenbuch/beleg";
 const WT = ["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"];
@@ -64,6 +64,11 @@ export const NAMEN = { e: "E-Auto", v: "Verbrenner", firma: "" };
 export function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
+/* Groß ansehen, zoomen und drucken in der gemeinsamen Ansicht des peBs Assistenten (ab dessen 1.122.0; gleich in allen
+   peBs-Karten): Merkmal für einen Link, Knopf oder ein Bild, den Tipp fängt der Assistent ab. Ohne ihn bleibt ein Link ein
+   gewöhnlicher Link; Knöpfe nur zeigen, wenn pebsAnsehenDa(). */
+const pebsAnsehen = (o) => ` data-pebs-ansehen="${esc(JSON.stringify(o))}"`;
+const pebsAnsehenDa = () => typeof window.pebsAssistent?.ansehen === "function";
 
 export function istZahl(x) {
   return x !== null && x !== undefined && x !== "" && typeof x !== "boolean" && Number.isFinite(Number(x));
@@ -376,7 +381,7 @@ export function belegInnenHtml(d, m) {
   let bild;
   if (b.typ === "application/pdf") {
     bild = b.link
-      ? `<a class="beleg-bild pdf" href="${esc(b.link)}" target="_blank" rel="noopener">${icon("mdi:file-pdf-box")}<span>PDF</span></a>`
+      ? `<a class="beleg-bild pdf" href="${esc(b.link)}" target="_blank" rel="noopener"${pebsAnsehen({ pfad: `${BELEG_URL}/${encodeURIComponent(b.id)}`, titel: "Tankbeleg" })}>${icon("mdi:file-pdf-box")}<span>PDF</span></a>`
       : `<div class="beleg-bild pdf">${icon("mdi:file-pdf-box")}<span>PDF</span></div>`;
   } else if (b.vorschau) {
     bild = `<img class="beleg-bild" src="${esc(b.vorschau)}" data-a="beleg-gross" alt="Tankbeleg" title="${d.belegGross ? "kleiner" : "größer"}">`;
@@ -389,6 +394,8 @@ export function belegInnenHtml(d, m) {
   let h = `<div class="beleg-zeile${d.belegGross ? " gross" : ""}">${bild}<div class="beleg-text">${text}</div></div><div class="beleg-knoepfe">`;
   if (b.status === "fertig" && belegWeichtAb(d.f, b.werte)) h += knopf("beleg-uebernehmen", "Werte übernehmen", "haupt klein", d, "mdi:arrow-down-bold-box-outline");
   h += (assistent ? "" : dateiKnopf("datei", "Ersetzen", "mdi:swap-horizontal", d.busy)) + knopf("beleg-weg", "Entfernen", "rot klein", d, "mdi:close");
+  // ab 1.25: groß ansehen und drucken in der gemeinsamen Ansicht des peBs Assistenten
+  if ((b.vorschau || b.link) && pebsAnsehenDa()) h += `<button type="button" class="btn klein"${pebsAnsehen({ titel: "Tankbeleg", drucken: true, ...(b.vorschau ? { bild: b.vorschau } : { pfad: `${BELEG_URL}/${encodeURIComponent(b.id)}` }) })}>${icon("mdi:printer-outline")}Drucken</button>`;
   if (b.paperless_link) h += `<a class="btn klein" href="${esc(b.paperless_link)}" target="_blank" rel="noopener">${icon("mdi:open-in-new")}Paperless</a>`;
   return h + `</div>${fehler}`;
 }
@@ -427,6 +434,7 @@ export function hilfeAllgemeinHtml(m) {
   const firma = NAMEN.firma ? esc(NAMEN.firma) : "";
   return hilfeHtml(m, "allgemein", "Wichtig zu wissen", [
     "<b>Mit zwei Fingern zoomen (neu in 1.24):</b> Das Foto eines Tankbelegs (antippen macht es groß) lässt sich mit zwei Fingern größer und kleiner ziehen; die Stelle zwischen den Fingern bleibt stehen, mit einem Finger schiebst du den Ausschnitt. Am Rechner: Strg + Mausrad. Gezoomt wird nur die Datei in ihrem Rahmen, nicht die ganze Seite. Ein PDF öffnet sich im eigenen Fenster, dort zoomt die App bzw. der Browser selbst.",
+    "<b>Groß ansehen und drucken (neu in 1.25):</b> Am Tankbeleg (Foto oder PDF) steht jetzt „Drucken“. Ein PDF öffnet beim Antippen gleich hier groß statt in einem neuen Fenster. Dort gibt es Plus und Minus, zwei Finger zum Zoomen und „Drucken“: Das schickt es direkt an den Drucker zu Hause (Schwarzweiß voreingestellt; Farbe, Seiten und Exemplare wählst du vorher), gespeichert wird nichts. Das Kreuz oder die Zurück-Taste schließt die Ansicht, du bist wieder an derselben Stelle. Braucht den peBs Assistenten (ab 1.122).",
     "<b>Einstellungen in Feldern (neu in 1.22):</b> Fahrer, Überschrift und Start-Reiter änderst du so: Dashboard bearbeiten (Stift oben rechts), dann bei der Karte „Bearbeiten“. Alles steht dort in Feldern, ohne Code.",
     "<b>Fragezeichen und Zahnrad (neu in 1.20):</b> Alle Erklärungen stehen jetzt hinter dem <b>Fragezeichen</b> rechts über der Karte – immer nur die zu dem, was gerade offen ist, und darunter „Allgemein“. Das <b>Zahnrad</b> daneben öffnet die Einstellungen; seit 1.21 alle Einstellungen des Fahrtenbuchs und darunter die Schalter „Im Menü mitzählen“ – das Zahnrad in der Kopfzeile der Karte und das Fenster „Einstellungen“ gibt es nicht mehr. Nur die beiden Zeichen öffnen. Der Bereich geht direkt darunter auf (Erklärungen grün, Einstellungen blau umrandet) und lässt sich oben und unten über die Zeile mit dem Pfeil schließen.",
     "<b>Auf- und Zuklappen (neu in 1.20):</b> Jede aufklappbare Zeile zeigt rechts einen Doppelpfeil und reagiert auf ganzer Breite. Ist sie offen, steht an ihrem Ende die Zeile „Zuklappen“; ein Tipp auf die offene Überschrift schließt sie ebenfalls. Neu in 1.20.1: Aufklappbare Zeilen sind hinterlegt (zugeklappt grau, offen hellgrün bzw. in den Einstellungen hellblau) und schmaler, in den Einstellungen gibt es keine Trennlinien und Leerräume mehr vor den Überschriften, und die Versionsnummer steht rechts in der Kopfzeile neben dem Pfeil.",
